@@ -1,5 +1,5 @@
 import "server-only";
-import { Prisma, type PayoutInstruction, type PayoutStage } from "@prisma/client";
+import { type PayoutInstruction, type PayoutStage } from "@prisma/client";
 import { db, type Db } from "@/lib/db";
 import { config } from "@/lib/config";
 import { writeAudit } from "@/lib/audit";
@@ -28,9 +28,11 @@ export async function createPayoutInstruction(
   const idempotencyKey = payoutKey(input.tripId, input.stage);
   const existing = await tx.payoutInstruction.findUnique({ where: { idempotencyKey } });
   if (existing) return { payout: existing, created: false };
-  try {
-    const payout = await tx.payoutInstruction.create({
-      data: {
+  // INSERT … ON CONFLICT DO NOTHING: a concurrent duplicate is skipped instead of raising a
+  // unique violation, which in Postgres would abort the surrounding transaction.
+  const { count } = await tx.payoutInstruction.createMany({
+    data: [
+      {
         tripId: input.tripId,
         drawdownId: input.drawdownId,
         driverId: input.driverId,
@@ -40,22 +42,19 @@ export async function createPayoutInstruction(
         countryCode: input.countryCode,
         idempotencyKey,
       },
-    });
-    await writeAudit(tx, {
-      actorUserId: input.actorUserId,
-      action: "PAYOUT_INSTRUCTION_CREATED",
-      entityType: "PayoutInstruction",
-      entityId: payout.id,
-      after: payout,
-    });
-    return { payout, created: true };
-  } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      const p = await tx.payoutInstruction.findUnique({ where: { idempotencyKey } });
-      if (p) return { payout: p, created: false };
-    }
-    throw e;
-  }
+    ],
+    skipDuplicates: true,
+  });
+  const payout = await tx.payoutInstruction.findUniqueOrThrow({ where: { idempotencyKey } });
+  if (count === 0) return { payout, created: false };
+  await writeAudit(tx, {
+    actorUserId: input.actorUserId,
+    action: "PAYOUT_INSTRUCTION_CREATED",
+    entityType: "PayoutInstruction",
+    entityId: payout.id,
+    after: payout,
+  });
+  return { payout, created: true };
 }
 
 /** Send a PENDING instruction to the finance partner. Safe to call repeatedly: it atomically claims the row first. */
