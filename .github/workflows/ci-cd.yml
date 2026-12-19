@@ -57,12 +57,15 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npm run typecheck
       - run: npx eslint src prisma e2e
+      - name: Seed demo data (the payout idempotency test needs it)
+        run: npm run seed
       - name: Unit tests
         run: npm test
         env:
           DISABLE_WORKER: "true"
       - run: npm run build
-      - run: npm run seed
+      - name: Re-seed fresh data for the demo script
+        run: npm run seed
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
