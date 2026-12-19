@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #06142a;
+  --color-navy-900: #0b1f3a;
+  --color-navy-800: #12305a;
+  --color-navy-700: #1b3f70;
+  --color-navy-600: #2a5591;
+  --color-navy-100: #dfe7f2;
+  --color-navy-50: #f1f5fa;
+  --color-brand-700: #0a6f70;
+  --color-brand-600: #0c8a8a;
+  --color-brand-500: #0fa3a3;
+  --color-brand-400: #3dbdbd;
+  --color-brand-100: #ccefef;
+  --color-brand-50: #e9f8f8;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background: #f6f8fb;
+  color: var(--color-navy-900);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Leaflet map containers must have explicit height; keep controls below our sticky headers. */
+.leaflet-container {
+  font-family: var(--font-sans);
+  z-index: 0;
+}
+.leaflet-pane,
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 1 !important;
+}
+.truck-marker {
+  background: transparent;
+  border: none;
+}
+
+[dir="rtl"] .rtl-flip {
+  transform: scaleX(-1);
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+.pulse-ring {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+/* Grid/flex children default to min-width:auto, which lets nowrap content (badges, tables)
+   push a column wider than a 360px phone. Let them shrink; tables scroll in their own wrapper. */
+.grid > *,
+main > * {
+  min-width: 0;
+}

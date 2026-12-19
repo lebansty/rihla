@@ -1,0 +1,35 @@
+# Rihla investor demo — app + Postgres. Works on amd64 and arm64 (e.g. Ampere/Graviton VPS).
+# Put Caddy in front for HTTPS (see Caddyfile.example).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rihla
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rihla}
+      POSTGRES_DB: rihla
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rihla -d rihla"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://rihla:${POSTGRES_PASSWORD:-rihla}@db:5432/rihla?schema=public
+    ports:
+      - "127.0.0.1:3000:3000" # only Caddy (on the host) should reach the app
+    volumes:
+      - uploads:/app/.uploads # local file storage when S3/R2 is not configured
+
+volumes:
+  pgdata:
+  uploads:

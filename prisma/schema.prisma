@@ -1,0 +1,416 @@
+// Rihla data model. Money is always integer minor units (paise / fils / halalas) + currency.
+// All timestamps are UTC. Every business record carries a countryCode.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  AGENCY
+  DRIVER
+  ADMIN
+  LENDER
+}
+
+enum OrgType {
+  AGENCY
+  TRANSPORT_COMPANY
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum DocOwnerType {
+  ORGANIZATION
+  DRIVER
+  TRIP
+}
+
+enum DocKind {
+  VAT_CERT
+  REG_CERT
+  RC
+  LICENCE
+  PICKUP_PHOTO
+  POD
+}
+
+enum TruckType {
+  FT14
+  FT17
+  FT19
+  FT20_CONTAINER
+  FT32_SINGLE_AXLE
+  FT32_MULTI_AXLE
+  TRAILER
+}
+
+enum TripStatus {
+  POSTED
+  ACCEPTED
+  AT_PICKUP
+  IN_TRANSIT
+  AT_DROP
+  DELIVERED
+  POD_VERIFIED
+  CLOSED
+  CANCELLED
+  DISPUTED
+}
+
+enum PaymentMethod {
+  PAY_LATER
+  DIRECT
+}
+
+enum DrawdownStatus {
+  REQUESTED
+  APPROVED
+  DRIVER_PAID // the finance partner has paid the driver 100% (after delivery was confirmed)
+  DUE
+  REPAID
+  OVERDUE
+  CANCELLED
+  REJECTED
+}
+
+/// Drivers are paid once, in full, after delivery is confirmed. There is no advance at pickup.
+enum PayoutStage {
+  FULL
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+}
+
+enum OtpPurpose {
+  LOGIN
+  REGISTER
+  KEY_FACTS
+}
+
+model Organization {
+  id                 String             @id @default(cuid())
+  type               OrgType
+  name               String
+  vatNumber          String?
+  companyRegNumber   String?
+  companyPhone       String?
+  countryCode        String
+  verificationStatus VerificationStatus @default(PENDING)
+  rejectionReason    String?
+  verifiedAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  memberships Membership[]
+  creditLine  CreditLine?
+  loads       Load[]
+
+  @@index([type, verificationStatus])
+}
+
+model User {
+  id          String   @id @default(cuid())
+  phone       String   @unique
+  name        String
+  role        Role
+  language    String   @default("en")
+  timezone    String   @default("Asia/Kolkata")
+  countryCode String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  memberships Membership[]
+  driver      Driver?
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  orgId     String
+  role      String   @default("OWNER")
+  createdAt DateTime @default(now())
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+}
+
+model Driver {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  name               String
+  companyName        String?
+  rcNumber           String
+  licenceNumber      String
+  truckType          TruckType?
+  capacityTonnes     Float?
+  available          Boolean            @default(true)
+  verificationStatus VerificationStatus @default(PENDING)
+  rejectionReason    String?
+  verifiedAt         DateTime?
+  countryCode        String
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trips Trip[]
+  payouts PayoutInstruction[]
+
+  @@index([verificationStatus])
+  @@index([companyName])
+}
+
+model Document {
+  id           String       @id @default(cuid())
+  ownerType    DocOwnerType
+  ownerId      String
+  kind         DocKind
+  storageKey   String       @unique
+  mimeType     String
+  size         Int
+  originalName String?
+  uploadedById String?
+  verifiedAt   DateTime?
+  countryCode  String
+  createdAt    DateTime     @default(now())
+
+  @@index([ownerType, ownerId])
+}
+
+model Load {
+  id                String        @id @default(cuid())
+  agencyOrgId       String
+  createdById       String
+  pickupAddress     String
+  pickupLat         Float
+  pickupLng         Float
+  dropAddress       String
+  dropLat           Float
+  dropLng           Float
+  pickupWindowStart DateTime
+  pickupWindowEnd   DateTime
+  goodsType         String
+  weightTonnes      Float
+  truckType         TruckType
+  priceMinor        Int
+  currency          String
+  paymentMethod     PaymentMethod
+  tenorDays         Int?
+  keyFactsAcceptedAt DateTime?
+  distanceMeters    Int
+  durationSeconds   Int
+  /// Planned route as [[lat, lng], ...]
+  routeGeometry     Json
+  countryCode       String
+  createdAt         DateTime      @default(now())
+
+  agency Organization @relation(fields: [agencyOrgId], references: [id], onDelete: Cascade)
+  trip   Trip?
+
+  @@index([agencyOrgId])
+}
+
+model Trip {
+  id             String     @id @default(cuid())
+  loadId         String     @unique
+  driverId       String?
+  status         TripStatus @default(POSTED)
+  pickupOtp      String
+  deliveryOtp    String
+  acceptedAt     DateTime?
+  arrivedPickupAt DateTime?
+  pickupVerifiedAt DateTime?
+  startedAt      DateTime?
+  arrivedDropAt  DateTime?
+  deliveredAt    DateTime?
+  podVerifiedAt  DateTime?
+  closedAt       DateTime?
+  cancelledAt    DateTime?
+  disputeReason  String?
+  countryCode    String
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  load     Load              @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  driver   Driver?           @relation(fields: [driverId], references: [id])
+  events   TripEvent[]
+  pings    LocationPing[]
+  drawdown Drawdown?
+  payouts  PayoutInstruction[]
+
+  @@index([status])
+  @@index([driverId])
+}
+
+model TripEvent {
+  id          String      @id @default(cuid())
+  tripId      String
+  type        String
+  fromStatus  TripStatus?
+  toStatus    TripStatus?
+  note        String?
+  actorUserId String?
+  data        Json?
+  createdAt   DateTime    @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, createdAt])
+}
+
+model LocationPing {
+  id         String   @id @default(cuid())
+  tripId     String
+  lat        Float
+  lng        Float
+  accuracy   Float?
+  speed      Float?
+  heading    Float?
+  /// For simulated replays this can be slightly in the future; readers only show pings with recordedAt <= now.
+  recordedAt DateTime
+  simulated  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, recordedAt])
+}
+
+model CreditLine {
+  id           String   @id @default(cuid())
+  orgId        String   @unique
+  limitMinor   Int
+  currency     String
+  allowedTenors Int[]   @default([30, 45, 60])
+  countryCode  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  drawdowns Drawdown[]
+}
+
+model Drawdown {
+  id            String         @id @default(cuid())
+  tripId        String         @unique
+  creditLineId  String
+  principalMinor Int
+  feeMinor      Int
+  feeBps        Int
+  currency      String
+  tenorDays     Int
+  status        DrawdownStatus @default(REQUESTED)
+  lenderLoanRef String?
+  rejectReason  String?
+  autoProcessAt DateTime?
+  approvedAt    DateTime?
+  dueDate       DateTime?
+  repaidAt      DateTime?
+  countryCode   String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  trip       Trip        @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  creditLine CreditLine  @relation(fields: [creditLineId], references: [id], onDelete: Cascade)
+  repayments Repayment[]
+  payouts    PayoutInstruction[]
+
+  @@index([status])
+}
+
+model PayoutInstruction {
+  id             String       @id @default(cuid())
+  tripId         String
+  drawdownId     String?
+  driverId       String
+  stage          PayoutStage
+  amountMinor    Int
+  currency       String
+  idempotencyKey String       @unique
+  status         PayoutStatus @default(PENDING)
+  lenderTxnRef   String?
+  failureReason  String?
+  autoProcessAt  DateTime?
+  paidAt         DateTime?
+  countryCode    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  trip     Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  drawdown Drawdown? @relation(fields: [drawdownId], references: [id], onDelete: Cascade)
+  driver   Driver    @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model Repayment {
+  id          String   @id @default(cuid())
+  drawdownId  String
+  amountMinor Int
+  currency    String
+  reference   String
+  paidAt      DateTime
+  countryCode String
+  createdAt   DateTime @default(now())
+
+  drawdown Drawdown @relation(fields: [drawdownId], references: [id], onDelete: Cascade)
+}
+
+/// Append-only double-entry ledger. Each `txnId` groups entries whose debits equal credits.
+/// Rihla never holds funds: this ledger mirrors instructions executed by the finance partner.
+model LedgerEntry {
+  id          String   @id @default(cuid())
+  txnId       String
+  account     String
+  debitMinor  Int      @default(0)
+  creditMinor Int      @default(0)
+  currency    String
+  refType     String
+  refId       String
+  memo        String?
+  countryCode String
+  createdAt   DateTime @default(now())
+
+  @@index([txnId])
+  @@index([refType, refId])
+}
+
+model Otp {
+  id         String     @id @default(cuid())
+  phone      String
+  purpose    OtpPurpose
+  codeHash   String
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, purpose, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String
+  before      Json?
+  after       Json?
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+}

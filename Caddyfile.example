@@ -1,0 +1,14 @@
+# /etc/caddy/Caddyfile — Caddy obtains and renews the TLS certificate automatically.
+# Point your domain's A/AAAA record at the VPS first, then: sudo systemctl reload caddy
+demo.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000 {
+		# Server-Sent Events (live tracking) must not be buffered
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}

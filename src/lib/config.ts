@@ -1,0 +1,66 @@
+import "server-only";
+import { z } from "zod";
+
+const bool = (def: string) =>
+  z
+    .string()
+    .default(def)
+    .transform((v) => v === "true" || v === "1");
+const int = (def: number) => z.coerce.number().int().default(def);
+
+const schema = z.object({
+  DATABASE_URL: z.string().min(1),
+  APP_URL: z.string().default("http://localhost:3000"),
+  SESSION_SECRET: z.string().min(16).default("dev-only-insecure-session-secret-change-me"),
+  DEMO_MODE: bool("true"),
+  DEFAULT_CURRENCY: z.enum(["INR", "AED", "SAR"]).default("INR"),
+  DEFAULT_COUNTRY: z.enum(["IN", "AE", "SA"]).default("IN"),
+
+  OSRM_BASE_URL: z.string().default("https://router.project-osrm.org"),
+  NOMINATIM_BASE_URL: z.string().default("https://nominatim.openstreetmap.org"),
+  GEO_USER_AGENT: z.string().default("RihlaDemo/0.1 (investor demo; self-hosted)"),
+
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default("auto"),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  LOCAL_UPLOAD_DIR: z.string().default("./.uploads"),
+
+  LENDER_ADAPTER: z.enum(["simulated", "razorpayx_test"]).default("simulated"),
+  RAZORPAYX_BASE_URL: z.string().default("https://api.razorpay.com/v1"),
+  RAZORPAYX_KEY_ID: z.string().optional(),
+  RAZORPAYX_KEY_SECRET: z.string().optional(),
+  RAZORPAYX_ACCOUNT_NUMBER: z.string().optional(),
+
+  FEE_BPS_30: int(150),
+  FEE_BPS_45: int(225),
+  FEE_BPS_60: int(300),
+  LATE_FEE_BPS_PER_MONTH: int(200),
+  CONFIRM_WINDOW_HOURS: int(24),
+  DRAWDOWN_AUTO_APPROVE_MS: int(2000),
+  PAYOUT_AUTO_COMPLETE_MS: int(3000),
+  SIMULATION_SECONDS: int(60),
+  OTP_MAX_PER_10_MIN: int(5),
+  /** Demo FX used only to aggregate GCC trips into the default currency on dashboards. */
+  FX_AED_TO_INR: z.coerce.number().default(22.7),
+  FX_SAR_TO_INR: z.coerce.number().default(22.2),
+});
+
+export type AppConfig = z.infer<typeof schema>;
+
+let cached: AppConfig | null = null;
+export function config(): AppConfig {
+  if (!cached) cached = schema.parse(process.env);
+  return cached;
+}
+
+export function feeTable(): Record<number, number> {
+  const c = config();
+  return { 30: c.FEE_BPS_30, 45: c.FEE_BPS_45, 60: c.FEE_BPS_60 };
+}
+
+export function s3Enabled(): boolean {
+  const c = config();
+  return Boolean(c.S3_BUCKET && c.S3_ACCESS_KEY_ID && c.S3_SECRET_ACCESS_KEY);
+}
