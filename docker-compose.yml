@@ -1,12 +1,16 @@
-# Rihla investor demo — app + Postgres. Works on amd64 and arm64 (e.g. Ampere/Graviton VPS).
-# Put Caddy in front for HTTPS (see Caddyfile.example).
+# Rihla — production stack: Postgres + app + Caddy (automatic HTTPS, site password).
+#
+# The app image is built and pushed to GitHub Container Registry by the CI/CD pipeline
+# (.github/workflows/ci-cd.yml), which then runs `docker compose pull && docker compose up -d`
+# on the server. Server folder (/opt/rihla) holds this file, `.env` and `Caddyfile`
+# (copied from Caddyfile.example); see README §Deploy.
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: rihla
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rihla}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: rihla
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -17,19 +21,41 @@ services:
       retries: 20
 
   app:
-    build: .
+    image: ${APP_IMAGE:-ghcr.io/lebansty/rihla:latest}
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://rihla:${POSTGRES_PASSWORD:-rihla}@db:5432/rihla?schema=public
-    ports:
-      - "127.0.0.1:3000:3000" # only Caddy (on the host) should reach the app
+      DATABASE_URL: postgresql://rihla:${POSTGRES_PASSWORD}@db:5432/rihla?schema=public
+    expose:
+      - "3000" # reachable only by Caddy on the internal network
     volumes:
-      - uploads:/app/.uploads # local file storage when S3/R2 is not configured
+      - uploads:/app/.uploads # local file storage, used only when R2/S3 is not configured
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # TLS certificates
+      - caddy_config:/config
 
 volumes:
   pgdata:
   uploads:
+  caddy_data:
+  caddy_config:

@@ -1,14 +1,26 @@
-# /etc/caddy/Caddyfile — Caddy obtains and renews the TLS certificate automatically.
-# Point your domain's A/AAAA record at the VPS first, then: sudo systemctl reload caddy
+# Copy to /opt/rihla/Caddyfile on the server and replace the two placeholders.
+# Caddy gets and renews the HTTPS certificate automatically once the domain's
+# DNS A record points at the server.
+#
+# Password hash for the site password:
+#   docker run --rm caddy:2-alpine caddy hash-password --plaintext 'your-password'
 demo.example.com {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:3000 {
+
+	# One shared username/password for the whole demo (investors get it from you).
+	basic_auth {
+		investor PASTE_BCRYPT_HASH_HERE
+	}
+
+	reverse_proxy app:3000 {
 		# Server-Sent Events (live tracking) must not be buffered
 		flush_interval -1
 	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		X-Robots-Tag "noindex, nofollow"
 	}
 }

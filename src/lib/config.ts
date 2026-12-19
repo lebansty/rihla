@@ -25,6 +25,11 @@ const schema = z.object({
   S3_BUCKET: z.string().optional(),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** Cloudflare R2 names, used when the matching S3_* setting is empty. The endpoint is derived from the account id. */
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_BUCKET_NAME: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
   LOCAL_UPLOAD_DIR: z.string().default("./.uploads"),
 
   LENDER_ADAPTER: z.enum(["simulated", "razorpayx_test"]).default("simulated"),
@@ -45,7 +50,13 @@ const schema = z.object({
   /** Demo FX used only to aggregate GCC trips into the default currency on dashboards. */
   FX_AED_TO_INR: z.coerce.number().default(22.7),
   FX_SAR_TO_INR: z.coerce.number().default(22.2),
-});
+}).transform((c) => ({
+  ...c,
+  S3_ENDPOINT: c.S3_ENDPOINT || (c.R2_ACCOUNT_ID ? `https://${c.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined),
+  S3_BUCKET: c.S3_BUCKET || c.R2_BUCKET_NAME,
+  S3_ACCESS_KEY_ID: c.S3_ACCESS_KEY_ID || c.R2_ACCESS_KEY_ID,
+  S3_SECRET_ACCESS_KEY: c.S3_SECRET_ACCESS_KEY || c.R2_SECRET_ACCESS_KEY,
+}));
 
 export type AppConfig = z.infer<typeof schema>;
 
