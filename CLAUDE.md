@@ -1,0 +1,77 @@
+# Rihla — working notes for Claude
+
+Rihla is an investor-demo web app: a trucking marketplace (agencies post loads, drivers carry them) with
+**simulated** "Rihla Pay Later" freight financing by "Demo Finance Partner". Rihla never holds money; every
+money screen says "Simulated — no real money". Live at https://demo.rihlatrans.tech (behind a site password).
+
+## Stack
+Next.js 15.5 App Router (React 19, TS strict) · Tailwind v4 · Prisma 6 + Postgres 16 · zod v4 · jose JWT
+cookie · Leaflet/OSM, OSRM + Nominatim via our own `/api/geo/*` proxy · SSE for live tracking · S3-compatible
+storage (Cloudflare R2 in use) with a local-disk fallback · Vitest + Playwright · Docker + Caddy on a VPS.
+
+## Commands
+```
+npm run dev                 # http://localhost:3000 (dev)
+npm run typecheck           # tsc --noEmit
+npx eslint src prisma e2e   # lint (what CI runs)
+npm test                    # vitest — needs a SEEDED db; set DISABLE_WORKER=true
+npm run build               # prisma generate + next build
+npm run seed                # wipe + reseed demo data (same as admin "Reset demo")
+npm run e2e                 # Playwright demo script (starts dev server unless E2E_BASE_URL is set)
+npx prisma migrate dev --name <x>   # new migration;  npx prisma migrate deploy  to apply
+```
+Local DB: `postgresql://rihla:rihla@localhost:5432/rihla` (Windows, system Postgres 16). Before calling work
+done run: typecheck → lint → seed → test → build (and e2e when a user flow changed). See `/verify`.
+
+## Architecture (where things go)
+- `src/modules/<name>/service.ts` — all business logic and all Prisma access. Modules: identity, fleet,
+  marketplace, trips, tracking, credit, payments, ledger, documents, notifications, admin.
+  Pure logic lives beside it and is unit-tested (`trips/stateMachine.ts`, `credit/drawdownMachine.ts`,
+  `credit/fees.ts`, `credit/math.ts`, `ledger/balance.ts`).
+- `src/app/**` pages and `src/app/api/**/route.ts` are thin: auth → parse → call a service → respond.
+  **ESLint forbids importing `@/lib/db` or the lender adapter from `src/app` and `src/components`.**
+- `src/lib/` — `http.ts` (`route()`, `parseJson`, `ok`, `AppError` helpers), `auth/actor.ts`
+  (`requireActor`, `requirePageActor`, `assertVerified`), `money.ts`, `config.ts` (zod-validated env),
+  `audit.ts` (`writeAudit`), `storage/`, `geo/`, `i18n/`.
+- `src/server/worker.ts` — in-process 1 s ticker started from `instrumentation.ts`: auto-approves drawdowns,
+  dispatches/completes payouts, auto-confirms deliveries (24 h), moves loans DUE/OVERDUE. All work is driven by
+  DB rows, so restarts are safe. `DISABLE_WORKER=true` turns it off (tests).
+- `src/modules/payments/lender/` — `LenderAdapter` with `simulated` (default) and `razorpayx_test` adapters.
+
+## Rules that matter
+- **Auth on the server, always.** `middleware.ts` only routes by role; every route handler calls
+  `requireActor([...roles])` and the service checks ownership (orgId / driverId) and `assertVerified` for
+  mutations. Pages use `requirePageActor`.
+- **State changes go through the machines** (`transitionTrip`, `moveDrawdown`) inside one `db.$transaction`,
+  which write a `TripEvent` and an `AuditLog` row. Use optimistic `updateMany where status = old` (409 STALE).
+- **Money:** integers in minor units (`toMinor`/`formatMoney`), never floats. Every money movement posts a
+  balanced double-entry `postTransaction` (append-only ledger). Payouts are idempotent on
+  `trip:{id}:full` via `INSERT … ON CONFLICT DO NOTHING` — never catch a unique violation inside a Postgres
+  transaction (it aborts the tx). See `/money-flow`.
+- **Business rule:** the driver is paid **100% in one payout after delivery is confirmed** (agency confirms,
+  24 h auto-confirm, admin verifies POD, or admin resolves a dispute). No advance at pickup.
+- **Do not add `loading.tsx`** under agency/driver/admin/lender — it hangs `router.refresh()` in production.
+  Navigation feedback comes from the NavPending bar in `components/shell.tsx`.
+- Errors to users are plain sentences via `AppError` (`badRequest`, `forbidden`, `notFound`, `conflict`).
+- Driver screens are mobile-first (360 px, buttons ≥ 48 px). UI strings go through `i18n/dict.ts`
+  (`getT()` on the server, `useT()` on the client); `en` is complete, `ar` covers the shell (RTL).
+- Status colours/labels live in `components/status.tsx` — add new statuses there.
+
+## Secrets and safety
+- `.env` is never committed (gitignored); `.env.example` is committed — **never put real keys in it**.
+- Never print secret values (R2 keys, SESSION_SECRET, POSTGRES_PASSWORD). Show names and lengths only.
+- The local Postgres superuser password must never be written to any file.
+- Config accepts `R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_BUCKET_NAME` as aliases for
+  `S3_*` and derives the R2 endpoint.
+
+## Deploy (CI/CD)
+Push to `main` → GitHub Actions `.github/workflows/ci-cd.yml`: test (typecheck, lint, seed, unit, build, seed,
+Playwright) → build image `ghcr.io/lebansty/rihla:latest` + `:<sha>` (with GIT_SHA baked in) → deploy job waits
+until `https://demo.rihlatrans.tech/api/health` reports the new sha. **The VPS deploys itself** (pull-based):
+`/opt/rihla/autodeploy.sh` runs every minute via `rihla-autodeploy.timer`, pulls APP_IMAGE and restarts the app if it
+changed. GitHub cannot SSH to the VPS (Hostinger drops it), so don't add SSH steps back. Failed tests = no new
+image = nothing deployed. The container runs `prisma migrate deploy && seed:if-empty` on start. See `/deploy`.
+
+## Environment quirks
+Windows 11 dev box: Bash tool is Git Bash; PowerShell also available. Node 26 LTS everywhere (local, CI, Docker `node:26-alpine`).
+No `gh` CLI — check CI via the user (Actions tab) or by SSH-ing to the server.

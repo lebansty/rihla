@@ -3,13 +3,11 @@
 #   every push / pull request → test: typecheck, lint, unit tests, production build,
 #                                     full Playwright demo script (against Postgres)
 #   push to main (tests green) → image: build Docker image, push to ghcr.io/<owner>/rihla
-#                              → deploy: SSH to the VPS, pull the new image, restart, health-check
+#                              → deploy: wait until the live site reports this commit
 #
-# Repository secrets needed for deploy (Settings → Secrets and variables → Actions):
-#   VPS_HOST         server IP or hostname
-#   VPS_USER         deploy user on the server (e.g. deploy)
-#   VPS_SSH_KEY      private SSH key of that user
-#   VPS_KNOWN_HOSTS  output of `ssh-keyscan <VPS_HOST>` (pins the server's identity)
+# The VPS deploys itself: deploy/autodeploy.sh runs every minute (systemd timer), pulls
+# ghcr.io/<owner>/rihla:latest and restarts the app when the image changed. GitHub never
+# connects to the server (Hostinger drops SSH from GitHub runners). No deploy secrets needed.
 name: CI/CD
 
 on:
@@ -24,6 +22,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
+  SITE_URL: https://demo.rihlatrans.tech
 
 jobs:
   test:
@@ -46,11 +45,11 @@ jobs:
       DEMO_MODE: "true"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - run: npm ci
@@ -80,7 +79,7 @@ jobs:
 
       - name: Upload test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-report
           path: |
@@ -98,7 +97,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -110,6 +109,7 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64
+          build-args: GIT_SHA=${{ github.sha }}
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
@@ -117,51 +117,24 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # Pull-based deploy: the VPS checks GHCR every minute (deploy/autodeploy.sh, systemd timer) and rolls
+  # out :latest itself, so GitHub never needs SSH access to the server. This job just waits until the
+  # live site reports the new commit.
   deploy:
     needs: image
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: production
-    permissions:
-      contents: read
-      packages: read
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ env.SITE_URL }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up SSH
+      - name: Wait for the server to roll out this commit
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-
-      - name: Copy compose file
-        run: scp docker-compose.yml "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/rihla/docker-compose.yml"
-
-      - name: Pull new image and restart
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-          APP_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}
-        run: |
-          # Short-lived registry login with this job's token (sent over stdin, never on a command line).
-          printf '%s' "${{ secrets.GITHUB_TOKEN }}" | ssh "$TARGET" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
-          ssh "$TARGET" "cd /opt/rihla && sed -i '/^APP_IMAGE=/d' .env && echo 'APP_IMAGE=$APP_IMAGE' >> .env \
-            && docker compose --env-file .env pull app && docker compose --env-file .env up -d --remove-orphans; \
-            rc=\$?; docker logout ghcr.io; exit \$rc"
-
-      - name: Wait until healthy
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          for i in $(seq 1 40); do
-            state=$(ssh "$TARGET" "docker inspect -f '{{.State.Health.Status}}' \$(cd /opt/rihla && docker compose ps -q app)")
-            echo "app: $state"
-            [ "$state" = "healthy" ] && exit 0
-            sleep 6
+          for i in $(seq 1 90); do
+            v=$(curl -fsS --max-time 10 "${SITE_URL}/api/health" | sed -nE "s/.*\"version\":\"([^\"]*)\".*/\1/p" || true)
+            echo "live version: ${v:-unreachable}"
+            [ "$v" = "${{ github.sha }}" ] && { echo "Deployed ${{ github.sha }}"; exit 0; }
+            sleep 10
           done
-          ssh "$TARGET" "cd /opt/rihla && docker compose logs --tail 80 app"
+          echo "::error::The server did not pick up ${{ github.sha }} within 15 minutes. On the VPS: journalctl -u rihla-autodeploy -n 50"
           exit 1
-
-      - name: Clean up old images
-        if: always()
-        run: ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "docker image prune -af --filter 'until=168h'" || true

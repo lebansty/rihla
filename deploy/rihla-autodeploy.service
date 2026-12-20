@@ -1,0 +1,9 @@
+[Unit]
+Description=Rihla pull-based deploy (pull new image, restart app if changed)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/opt/rihla/autodeploy.sh

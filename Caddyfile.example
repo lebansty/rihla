@@ -7,14 +7,20 @@
 demo.example.com {
 	encode zstd gzip
 
-	# One shared username/password for the whole demo (investors get it from you).
-	basic_auth {
-		investor PASTE_BCRYPT_HASH_HERE
+	# Public, no password: CI polls this to confirm a deploy went live (returns only ok + commit).
+	handle /api/health {
+		reverse_proxy app:3000
 	}
 
-	reverse_proxy app:3000 {
-		# Server-Sent Events (live tracking) must not be buffered
-		flush_interval -1
+	handle {
+		# One shared username/password for the whole demo (investors get it from you).
+		basic_auth {
+			investor PASTE_BCRYPT_HASH_HERE
+		}
+		reverse_proxy app:3000 {
+			# Server-Sent Events (live tracking) must not be buffered
+			flush_interval -1
+		}
 	}
 
 	header {

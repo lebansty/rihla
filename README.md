@@ -17,7 +17,7 @@ Stack:
 
 ## 1. Run it locally
 
-Requirements: **Node 22+** and **PostgreSQL 14+**. Docker is optional.
+Requirements: **Node 26+** (LTS) and **PostgreSQL 14+**. Docker is optional.
 
 ```bash
 npm install
