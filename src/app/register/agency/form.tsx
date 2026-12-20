@@ -46,7 +46,7 @@ export function AgencyForm({ demo }: { demo: boolean }) {
         <Input id="contact" value={v.contactName} onChange={(e) => setV({ ...v, contactName: e.target.value })} maxLength={80} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Phone (contact person's mobile, used for login)" htmlFor="phone" required error={r.errors.phone}>
+        <Field label="Mobile number" htmlFor="phone" required hint="Contact person's mobile — used to log in" error={r.errors.phone}>
           <PhoneInput id="phone" value={phone} onChange={setPhone} />
         </Field>
         <Field label="Company phone" htmlFor="cphone" required error={r.errors.companyPhone}>
