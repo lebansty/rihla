@@ -131,8 +131,11 @@ jobs:
             -e SESSION_SECRET=ci-smoke-test-secret-0123456789 -e DEMO_MODE=true -e APP_URL=http://localhost:3000 \
             rihla:candidate
           for i in $(seq 1 60); do
-            if curl -fsS http://localhost:3000/api/health | grep -q '"${{ github.sha }}"'; then
+            if curl -fsS http://localhost:3000/api/health 2>/dev/null | grep -q '"${{ github.sha }}"'; then
               curl -fsS -o /dev/null http://localhost:3000/login && echo "image OK" && exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' candidate)" != "true" ]; then
+              echo "::error::container exited during startup"; break
             fi
             sleep 3
           done
