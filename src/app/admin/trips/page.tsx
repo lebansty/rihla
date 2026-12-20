@@ -23,8 +23,9 @@ export default async function AdminTrips({ searchParams }: { searchParams: Promi
     <div className="space-y-4">
       <PageHeader title="Trips" subtitle={`${trips.length} results`} />
       <Card className="p-4">
-        <form className="grid gap-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))_auto]" method="get">
-          <Input name="q" placeholder="Search place, goods, agency…" defaultValue={f.q} className="sm:col-span-3 lg:col-span-1" />
+        {/* Date inputs keep a fixed 10rem so the browser's calendar icon is never clipped; the one-row layout starts at xl. */}
+        <form className="grid gap-3 sm:grid-cols-3 xl:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_repeat(2,10rem)_auto]" method="get">
+          <Input name="q" placeholder="Search place, goods, agency…" defaultValue={f.q} className="sm:col-span-3 xl:col-span-1" />
           <Select name="status" defaultValue={f.status ?? ""}>
             <option value="">All statuses</option>
             {Object.entries(TRIP_STATUS_STYLE).map(([k, v]) => (
