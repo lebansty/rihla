@@ -23,8 +23,8 @@ export default async function AdminTrips({ searchParams }: { searchParams: Promi
     <div className="space-y-4">
       <PageHeader title="Trips" subtitle={`${trips.length} results`} />
       <Card className="p-4">
-        <form className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7" method="get">
-          <Input name="q" placeholder="Search place, goods, agency…" defaultValue={f.q} className="lg:col-span-2" />
+        <form className="grid gap-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))_auto]" method="get">
+          <Input name="q" placeholder="Search place, goods, agency…" defaultValue={f.q} className="sm:col-span-3 lg:col-span-1" />
           <Select name="status" defaultValue={f.status ?? ""}>
             <option value="">All statuses</option>
             {Object.entries(TRIP_STATUS_STYLE).map(([k, v]) => (
@@ -50,10 +50,8 @@ export default async function AdminTrips({ searchParams }: { searchParams: Promi
             ))}
           </Select>
           <Input type="date" name="from" defaultValue={f.from} aria-label="From date" />
-          <div className="flex gap-2">
-            <Input type="date" name="to" defaultValue={f.to} aria-label="To date" />
-            <Button type="submit">Filter</Button>
-          </div>
+          <Input type="date" name="to" defaultValue={f.to} aria-label="To date" />
+          <Button type="submit">Filter</Button>
         </form>
       </Card>
       {trips.length === 0 ? (
