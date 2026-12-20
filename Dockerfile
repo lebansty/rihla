@@ -33,7 +33,8 @@ COPY --from=build --chown=node:node /app/.next ./.next
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/prisma ./prisma
 COPY --from=build --chown=node:node /app/src ./src
-RUN mkdir -p /app/.uploads && chown node:node /app/.uploads
+# /app itself must be writable: the seed / "Reset demo" deletes and recreates .uploads.
+RUN mkdir -p /app/.uploads && chown node:node /app /app/.uploads
 # Set late so a new commit does not invalidate the cached layers above.
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA
