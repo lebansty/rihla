@@ -39,7 +39,7 @@ export const en = {
   "common.verified": "Verified",
 
   "landing.title": "The freight marketplace with built-in Pay Later",
-  "landing.subtitle": "Agencies book verified trucks and pay in 30, 45 or 60 days. Drivers get paid at pickup and delivery by our licensed finance partner.",
+  "landing.subtitle": "Agencies book verified trucks and pay in 30, 45 or 60 days. Drivers get paid 100% after delivery by our licensed finance partner.",
   "landing.registerAgency": "Register as Agency",
   "landing.registerDriver": "Register as Driver",
   "landing.login": "Log in",
@@ -136,7 +136,7 @@ export const ar: Partial<Dict> = {
   "common.pendingVerification": "بانتظار التحقق",
   "common.verified": "تم التحقق",
   "landing.title": "سوق الشحن مع خدمة ادفع لاحقًا",
-  "landing.subtitle": "تحجز الوكالات شاحنات موثقة وتدفع خلال 30 أو 45 أو 60 يومًا. يحصل السائقون على أجورهم عند التحميل والتسليم من شريك تمويل مرخّص.",
+  "landing.subtitle": "تحجز الوكالات شاحنات موثقة وتدفع خلال 30 أو 45 أو 60 يومًا. يحصل السائقون على أجورهم كاملةً بعد التسليم من شريك تمويل مرخّص.",
   "landing.registerAgency": "التسجيل كوكالة",
   "landing.registerDriver": "التسجيل كسائق",
   "landing.login": "تسجيل الدخول",

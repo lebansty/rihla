@@ -14,7 +14,7 @@ export default function Page() {
         </Link>
         <Card className="p-5">
           <h1 className="text-2xl font-bold">Register as Driver</h1>
-          <p className="mb-5 text-sm text-slate-500">Owner-drivers and drivers working for a transport company. Get loads and get paid at pickup and delivery.</p>
+          <p className="mb-5 text-sm text-slate-500">Owner-drivers and drivers working for a transport company. Get loads and get paid 100% once delivery is confirmed.</p>
           <DriverForm demo={process.env.DEMO_MODE !== "false"} />
         </Card>
         <p className="mt-4 text-center text-sm text-slate-500">

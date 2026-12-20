@@ -96,15 +96,56 @@ jobs:
     permissions:
       contents: read
       packages: write
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rihla
+          POSTGRES_PASSWORD: rihla
+          POSTGRES_DB: rihla
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rihla -d rihla"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          platforms: linux/amd64
+          build-args: GIT_SHA=${{ github.sha }}
+          tags: rihla:candidate
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The VPS auto-deploys whatever lands on :latest, so prove the image boots first:
+      # migrations, first-boot seed, health endpoint and a real page, against an empty database.
+      - name: Smoke-test the image
+        run: |
+          docker images rihla:candidate --format 'image size: {{.Size}}'
+          docker run -d --name candidate --network host \
+            -e DATABASE_URL=postgresql://rihla:rihla@localhost:5432/rihla?schema=public \
+            -e SESSION_SECRET=ci-smoke-test-secret-0123456789 -e DEMO_MODE=true -e APP_URL=http://localhost:3000 \
+            rihla:candidate
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/health | grep -q '"${{ github.sha }}"'; then
+              curl -fsS -o /dev/null http://localhost:3000/login && echo "image OK" && exit 0
+            fi
+            sleep 3
+          done
+          docker logs --tail 80 candidate
+          exit 1
+
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - name: Push image
+        uses: docker/build-push-action@v6
         with:
           context: .
           push: true
@@ -115,7 +156,6 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   # Pull-based deploy: the VPS checks GHCR every minute (deploy/autodeploy.sh, systemd timer) and rolls
   # out :latest itself, so GitHub never needs SSH access to the server. This job just waits until the
