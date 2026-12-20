@@ -191,6 +191,10 @@ test("server enforces authorization", async ({ request, playwright }) => {
   // Anonymous users get 401
   const anon = await playwright.request.newContext({ baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000" });
   expect((await anon.get(`/api/trips/${foreign!.tripId}/track`)).status()).toBe(401);
+  // Logout redirects with a relative Location, so it never points at the internal localhost behind the proxy
+  const out = await anon.get("/api/auth/logout", { maxRedirects: 0 });
+  expect(out.status()).toBe(303);
+  expect(out.headers()["location"]).toBe("/login");
   await other.dispose();
   await anon.dispose();
 });

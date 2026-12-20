@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { redirectTo } from "@/lib/http";
 import { SESSION_COOKIE } from "@/lib/auth/jwt";
 
-function logout(req: Request) {
-  const res = NextResponse.redirect(new URL("/login", req.url), { status: 303 });
+function logout() {
+  // Relative Location: stays on the public domain behind the proxy (req.url would be http://localhost:3000).
+  const res = redirectTo("/login", 303);
   res.cookies.delete(SESSION_COOKIE);
   return res;
 }

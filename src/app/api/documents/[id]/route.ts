@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { route } from "@/lib/http";
+import { redirectTo, route } from "@/lib/http";
 import { requireActor } from "@/lib/auth/actor";
 import { signedUrlFor } from "@/modules/documents/service";
 
@@ -9,5 +9,5 @@ export const GET = route(async (req, { params }: { params: Promise<{ id: string 
   const { id } = await params;
   const { url, mimeType } = await signedUrlFor(actor, id);
   if (new URL(req.url).searchParams.get("json")) return NextResponse.json({ url, mimeType });
-  return NextResponse.redirect(new URL(url, req.url), { status: 302 });
+  return redirectTo(url, 302); // absolute presigned R2 URL, or a relative /api/files link
 });

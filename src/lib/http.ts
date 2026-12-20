@@ -53,6 +53,14 @@ export async function parseJson<T>(req: Request, schema: ZodType<T>): Promise<T>
   return schema.parse(body);
 }
 
+/**
+ * Redirect with the Location header exactly as given. Use a path ("/login") rather than `new URL(path, req.url)`:
+ * behind the reverse proxy req.url is the internal http://localhost:3000, which would leak into the redirect.
+ */
+export function redirectTo(location: string, status: 302 | 303 | 307 = 303): NextResponse {
+  return new NextResponse(null, { status, headers: { Location: location } });
+}
+
 export function ok<T>(data: T, status = 200): NextResponse {
   return NextResponse.json(data, { status });
 }
