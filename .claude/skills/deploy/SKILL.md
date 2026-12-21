@@ -52,8 +52,17 @@ $S "sed -E 's/=.*/=…/' /opt/rihla/.env"                            # list env 
 ```
 - **Change an env value:** edit with `sed -i` over SSH without echoing the value, then
   `docker compose up -d app` (a restart doesn't re-read `env_file`). Never print secrets.
-- **Change the site password:** `docker run --rm caddy:2-alpine caddy hash-password --plaintext '<pw>'` on the
-  server, put the hash in the Caddyfile, then reload Caddy. Give the user the new password once.
+- **Caddyfile is a single-file bind mount.** `sed -i` / editors that replace the file create a new inode the
+  container never sees, so `caddy reload` says "config is unchanged". Write in place (`cat new > Caddyfile`) and
+  reload, or `docker compose restart caddy`. Always check the hash is 60 chars before writing: an empty hash
+  crash-loops Caddy and takes the whole site down.
+- **Change the site password:** the user runs this ONE line as root in /opt/rihla (one line, because a pasted
+  block makes `read` swallow the next line as the password; the password never passes through Claude):
+  `read -rsp "New site password: " P && echo && H=$(docker run --rm caddy:2-alpine caddy hash-password --plaintext "$P") && unset P && [ ${#H} -eq 60 ] && cp Caddyfile Caddyfile.bak && sed -E "s|(investor )\\\$2[aby]\\\$[^ ]+|\1$H|" Caddyfile.bak > Caddyfile && docker compose restart caddy && echo DONE || echo "NOTHING CHANGED"`
+  Afterwards the phone/PC must close all tabs (incl. Incognito) so the browser drops the old cached password.
+- **Debug a login problem:** temporarily add `log { output stdout; format json }` to the site block (Caddy
+  redacts the Authorization header), then read `docker compose logs caddy` for `status`, `user_id` and duration
+  (~1 s = password checked and wrong; 0 s = no password sent). Remove it afterwards.
 - **Live smoke test:** `curl -s -o /dev/null -w '%{http_code}' https://demo.rihlatrans.tech/` → 401;
   with `-u investor:<pw>` → 200. To run the full e2e against live, use a temporary Playwright config that adds
   `use.httpCredentials`, run only `-g "end to end"`, then delete the config. It leaves an extra trip, so

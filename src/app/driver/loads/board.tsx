@@ -45,7 +45,7 @@ function BidSheet({ load, onClose }: { load: LoadCard; onClose: () => void }) {
   return (
     <div className="space-y-3 rounded-lg border-2 border-brand-400 bg-brand-50/40 p-3" data-testid="bid-sheet">
       <p className="text-sm font-semibold">{load.myBid ? "Change your bid" : "Your price for this load"}</p>
-      <p className="text-xs text-slate-600">The agency offered {formatMoney(load.priceMinor, load.currency)}. Bid any amount; the agency chooses a driver. You are paid 100% of the agreed price by Rihla after delivery — no commission.</p>
+      <p className="text-xs text-slate-600">The agency offered {formatMoney(load.priceMinor, load.currency)}. Bid any amount; the agency chooses a driver. Rihla pays you the agreed price after delivery.</p>
       <div className="flex items-center gap-2">
         <span className="text-sm font-semibold">{load.currency}</span>
         <Input type="number" inputMode="numeric" min="1" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-12 text-lg font-bold" aria-label="Bid amount" data-testid="bid-amount-input" />
@@ -83,7 +83,8 @@ function BidSheet({ load, onClose }: { load: LoadCard; onClose: () => void }) {
   );
 }
 
-export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: LoadCard[]; canAccept: boolean; timezone: string; myTruck: string | null }) {
+/** Every load listed here fits the driver's vehicle (filtered on the server by vehicle kind, size and weight). */
+export function LoadsBoard({ loads, canAccept, timezone }: { loads: LoadCard[]; canAccept: boolean; timezone: string }) {
   const t = useT();
   const router = useRouter();
   const [selected, setSelected] = useState<string | null>(null);
@@ -91,7 +92,7 @@ export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: Loa
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; msg: string } | null>(null);
 
-  if (loads.length === 0) return <EmptyState title="No open loads right now" body="New loads appear here automatically. Keep 'Available for loads' switched on." />;
+  if (loads.length === 0) return <EmptyState title="No loads for your vehicle right now" body="You only see loads your vehicle can carry. New loads appear here automatically. Keep 'Available for loads' switched on." />;
 
   return (
     <div className="space-y-4">
@@ -110,7 +111,7 @@ export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: Loa
               </div>
               <div className="text-end">
                 <p className="text-xl font-extrabold tabular-nums text-navy-900">{formatMoney(l.priceMinor, l.currency)}</p>
-                <p className="text-[11px] font-semibold text-emerald-700">Paid 100% by Rihla after delivery · no commission</p>
+                <p className="text-[11px] font-semibold text-emerald-700">Paid by Rihla after delivery</p>
                 {l.openBids > 0 && <p className="text-[11px] text-slate-500">{l.openBids} bid{l.openBids === 1 ? "" : "s"} so far</p>}
               </div>
             </div>
@@ -124,7 +125,7 @@ export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: Loa
               <span className="flex items-center gap-1.5">
                 <Weight className="size-4 text-slate-400" /> {l.weightTonnes} t · {l.goodsType}
               </span>
-              <span className={l.vehicleType === myTruck ? "font-semibold text-emerald-700" : "text-slate-500"}>{vehicleLabel(l.vehicleType)}</span>
+              <span className="text-slate-600">Needs {vehicleLabel(l.vehicleType)}</span>
             </div>
             <p className="flex items-start gap-1 text-xs text-slate-500">
               <MapPin className="mt-0.5 size-3 shrink-0" /> {l.pickupAddress}
@@ -144,7 +145,7 @@ export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: Loa
                 <Button
                   size="lg"
                   variant="brand"
-                  disabled={!canAccept || l.vehicleType !== myTruck}
+                  disabled={!canAccept}
                   loading={busy === l.id}
                   data-testid="accept-load"
                   onClick={async () => {
@@ -162,7 +163,7 @@ export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: Loa
                 >
                   {t("driver.accept")} {formatMoney(l.priceMinor, l.currency)}
                 </Button>
-                <Button variant="outline" size="lg" disabled={!canAccept || l.vehicleType !== myTruck || l.myBid?.status === "AWARD_PENDING_PAYMENT"} onClick={() => setBidding(l.id)} data-testid="place-bid">
+                <Button variant="outline" size="lg" disabled={!canAccept || l.myBid?.status === "AWARD_PENDING_PAYMENT"} onClick={() => setBidding(l.id)} data-testid="place-bid">
                   {l.myBid ? "Edit bid" : "Place bid"}
                 </Button>
                 {l.myBid?.status === "ACTIVE" && (

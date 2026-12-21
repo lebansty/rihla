@@ -5,14 +5,14 @@ import { AppError, badRequest, conflict } from "@/lib/http";
 import { formatMoney } from "@/lib/money";
 import { createDrawdown, dispatchDrawdown } from "@/modules/credit/service";
 import { captureTabby, closeTabby, heldForLoad, refundLoadMoney } from "@/modules/payments/collections";
-import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
+import { vehicleFit } from "@/modules/fleet/vehicleTypes";
 import { hasActiveTrip, recordTripEvent, transitionTrip } from "@/modules/trips/service";
 import { notify } from "@/modules/notifications/service";
 
 /** Checks shared by "accept at posted price" and bidding. */
-export function assertDriverCanTake(driver: Driver, load: Pick<Load, "vehicleType" | "countryCode">): void {
-  if (!driver.vehicleType) throw badRequest("Your vehicle type is not set — contact Rihla.");
-  if (driver.vehicleType !== load.vehicleType) throw badRequest(`This load needs a ${vehicleLabel(load.vehicleType)}. Your vehicle is a ${vehicleLabel(driver.vehicleType)}.`, "VEHICLE_MISMATCH");
+export function assertDriverCanTake(driver: Driver, load: Pick<Load, "vehicleType" | "weightTonnes" | "countryCode">): void {
+  const fit = vehicleFit(driver.vehicleType, load);
+  if (!fit.ok) throw badRequest(fit.reason, "VEHICLE_MISMATCH");
   if (driver.countryCode !== load.countryCode) throw badRequest("This load is in another country.");
   if (!driver.available) throw badRequest("Turn on 'Available for loads' first.");
 }

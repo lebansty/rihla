@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { config, s3Enabled } from "@/lib/config";
 
@@ -14,6 +14,8 @@ export interface StorageProvider {
   /** Short-lived URL a client can PUT the object to (S3 only; local uploads go through the API). */
   signedUploadUrl?(key: string, mimeType: string, ttlSeconds?: number): Promise<string>;
   read(key: string): Promise<Buffer | null>;
+  /** Delete the object; a missing object is not an error. */
+  remove(key: string): Promise<void>;
 }
 
 const VIEW_TTL = 300;
@@ -57,6 +59,9 @@ class S3Storage implements StorageProvider {
       return null;
     }
   }
+  async remove(key: string) {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
 }
 
 // ---------------- Local disk fallback (zero setup) ----------------
@@ -97,6 +102,9 @@ class LocalStorage implements StorageProvider {
       return null;
     }
   }
+  async remove(key: string) {
+    await fs.rm(safeLocalPath(key), { force: true });
+  }
 }
 
 let instance: StorageProvider | null = null;
@@ -105,7 +113,15 @@ export function storage(): StorageProvider {
   return instance;
 }
 
-export async function wipeLocalUploads(): Promise<void> {
-  if (storage().kind !== "local") return;
-  await fs.rm(path.resolve(config().LOCAL_UPLOAD_DIR), { recursive: true, force: true });
+/** Best-effort delete of stored files (e.g. after their Document rows were removed). Returns how many failed. */
+export async function removeStoredFiles(keys: string[]): Promise<number> {
+  let failed = 0;
+  for (const key of keys) {
+    try {
+      await storage().remove(key);
+    } catch {
+      failed++;
+    }
+  }
+  return failed;
 }

@@ -3,7 +3,7 @@
 import { randomUUID } from "crypto";
 import type { DocKind, DocOwnerType, Prisma, PrismaClient, VehicleType } from "@prisma/client";
 import { capacityFor } from "@/modules/fleet/vehicleTypes";
-import { storage, wipeLocalUploads } from "@/lib/storage";
+import { removeStoredFiles, storage } from "@/lib/storage";
 import { applyBps } from "@/lib/money";
 import { pathLength, resample, bearing, type LatLng } from "@/lib/geo/geo";
 import { samplePdf, samplePng } from "./placeholders";
@@ -117,14 +117,50 @@ async function putDoc(
   });
 }
 
+/** Demo accounts are recognisable by their fixed id prefixes; everything else is a real sign-up. */
+const DEMO_PREFIX = { user: "usr_demo_", org: "org_demo_", driver: "drv_demo_" } as const;
+
+/**
+ * Clear the demo before re-seeding, KEEPING accounts people signed up for themselves:
+ * - all activity, for everyone: loads, trips, bids, payments, ledger, audit log, OTPs (money must stay consistent,
+ *   so no trip or payment survives on its own);
+ * - the demo accounts with their documents, credit lines and vehicle change requests.
+ * Real users, agencies, drivers, memberships, their documents, credit limits and vehicle requests stay as they are.
+ * Stored files are removed only for documents that were deleted.
+ */
+async function wipeDemoData(prisma: PrismaClient): Promise<void> {
+  const demoDocs = {
+    OR: [
+      { ownerType: "TRIP" as const },
+      { ownerType: "ORGANIZATION" as const, ownerId: { startsWith: DEMO_PREFIX.org } },
+      { ownerType: "DRIVER" as const, ownerId: { startsWith: DEMO_PREFIX.driver } },
+    ],
+  };
+  const files = (await prisma.document.findMany({ where: demoDocs, select: { storageKey: true } })).map((d) => d.storageKey);
+
+  await prisma.$transaction([
+    // No CASCADE: if a new table ever references these, the reset fails loudly instead of silently wiping it.
+    prisma.$executeRawUnsafe(
+      `TRUNCATE "Bid","Collection","LedgerEntry","AuditLog","Otp","LocationPing","TripEvent","Repayment","PayoutInstruction","Drawdown","Trip","Load"`,
+    ),
+    prisma.vehicleChangeRequest.deleteMany({ where: { driverId: { startsWith: DEMO_PREFIX.driver } } }),
+    prisma.document.deleteMany({ where: demoDocs }),
+    prisma.creditLine.deleteMany({ where: { orgId: { startsWith: DEMO_PREFIX.org } } }),
+    prisma.membership.deleteMany({ where: { OR: [{ orgId: { startsWith: DEMO_PREFIX.org } }, { userId: { startsWith: DEMO_PREFIX.user } }] } }),
+    prisma.driver.deleteMany({ where: { OR: [{ id: { startsWith: DEMO_PREFIX.driver } }, { userId: { startsWith: DEMO_PREFIX.user } }] } }),
+    prisma.organization.deleteMany({ where: { id: { startsWith: DEMO_PREFIX.org } } }),
+    prisma.user.deleteMany({ where: { id: { startsWith: DEMO_PREFIX.user } } }),
+  ]);
+
+  const failed = await removeStoredFiles(files);
+  if (failed) console.warn(`[seed] ${failed} of ${files.length} old demo files could not be deleted from storage`);
+}
+
 export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }> {
   const r = rng(20261219);
   const now = Date.now();
 
-  await prisma.$executeRawUnsafe(
-    `TRUNCATE "Bid","Collection","VehicleChangeRequest","LedgerEntry","AuditLog","Otp","LocationPing","TripEvent","Repayment","PayoutInstruction","Drawdown","CreditLine","Trip","Load","Document","Driver","Membership","User","Organization" CASCADE`,
-  );
-  await wipeLocalUploads();
+  await wipeDemoData(prisma);
 
   // ---------- staff users
   await prisma.user.create({ data: { id: DEMO_IDS.adminUser, phone: "+919000000099", name: "Rihla Ops (Demo)", role: "ADMIN", countryCode: "IN" } });
@@ -234,7 +270,8 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
         pickupWindowStart: new Date(t0 + 6 * HOUR),
         pickupWindowEnd: new Date(t0 + 10 * HOUR),
         goodsType: pick(c.goods),
-        weightTonnes: Math.round((4 + r() * 10) * 10) / 10,
+        // Never heavier than the vehicle can carry (drivers only see loads that fit).
+        weightTonnes: Math.min(Math.round((4 + r() * 10) * 10) / 10, capacityFor(truck) ?? 10),
         vehicleType: truck,
         priceMinor: price,
         currency: c.currency,
@@ -305,7 +342,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
         [`DRIVER_PAYABLE:${trip.id}`, price, 0],
         ["RIHLA_FUNDS_HELD", 0, price],
       ]);
-      add("PAYOUT_INSTRUCTED", at - 4000, "Rihla sent the full freight (100%) to the driver");
+      add("PAYOUT_INSTRUCTED", at - 4000, "Rihla sent the payment to the driver");
       add("DRIVER_PAID", at, `Full freight paid to driver by Rihla · ${utr}`);
     };
     if (!opts.payLater) {

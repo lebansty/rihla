@@ -85,7 +85,7 @@ export default async function LenderPage() {
       <Card data-testid="disbursement-requests">
         <CardHeader>
           <CardTitle>Disbursement requests from Rihla</CardTitle>
-          <p className="text-sm text-slate-500">After delivery is confirmed, pay the freight (the loan principal) to Rihla. Rihla then pays the driver 100%.</p>
+          <p className="text-sm text-slate-500">After delivery is confirmed, pay the freight (the loan principal) to Rihla. Rihla then pays the driver.</p>
         </CardHeader>
         <Table>
           <thead>

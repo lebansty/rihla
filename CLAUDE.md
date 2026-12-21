@@ -55,7 +55,8 @@ done run: typecheck → lint → seed → test → build (and e2e when a user fl
   24 h auto-confirm, admin verifies POD, or admin resolves a dispute). No advance at pickup. A payout is only
   created once Rihla has RECEIVED the money (Collection).
 - **Vehicles:** 37 types in `fleet/vehicleTypes.ts` (must match the Prisma `VehicleType` enum). Drivers pick type
-  + vehicle number at registration and change them only via a request with a new RC + admin approval.
+  + vehicle number at registration and change them only via a request with a new RC + admin approval. Drivers only
+  see and take loads their vehicle can carry (`vehicleFit`: same kind, same or smaller size, weight ≤ capacity).
 - **Do not add `loading.tsx`** under agency/driver/admin/lender — it hangs `router.refresh()` in production.
   Navigation feedback comes from the NavPending bar in `components/shell.tsx`.
 - Errors to users are plain sentences via `AppError` (`badRequest`, `forbidden`, `notFound`, `conflict`).

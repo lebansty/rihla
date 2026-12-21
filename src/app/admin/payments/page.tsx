@@ -62,7 +62,7 @@ export default async function PaymentsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Driver payouts by Rihla (100% after delivery)</CardTitle>
+          <CardTitle>Driver payouts by Rihla (after delivery)</CardTitle>
         </CardHeader>
         <Table>
           <thead>

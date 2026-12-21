@@ -11,6 +11,7 @@ import { api } from "@/lib/client/api";
 import { formatMoney, toMinor, type Currency } from "@/lib/money";
 import { formatDuration, formatKm, type LatLng } from "@/lib/geo/geo";
 import { VehicleTypeSelect } from "@/components/vehicle-type-select";
+import { capacityFor, vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { cn } from "@/lib/utils";
 
 interface Place {
@@ -193,6 +194,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
     if (!goodsType.trim()) return "Describe the goods";
     if (!(Number(weight) > 0)) return "Enter the weight in tonnes";
     if (!vehicleType) return "Choose the vehicle you need";
+    if (Number(weight) > (capacityFor(vehicleType) ?? Infinity)) return `A ${vehicleLabel(vehicleType)} carries up to ${capacityFor(vehicleType)} t. Choose a bigger vehicle or lower the weight.`;
     if (method === "TABBY" && !/^\S+@\S+\.\S+$/.test(email.trim())) return "Tabby needs your email address";
     if (!(Number(price) > 0)) return "Enter the price offered";
     if (new Date(end) <= new Date(start)) return "Pickup window end must be after the start";
@@ -385,7 +387,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
               <Banknote className="mt-0.5 size-5 text-navy-600" />
               <span>
                 <span className="block font-semibold">Pay Rihla now</span>
-                <span className="block text-xs text-slate-600">You pay the freight to Rihla when you post (simulated). Rihla holds it and pays the driver 100% after delivery. Cancel before pickup for a full refund.</span>
+                <span className="block text-xs text-slate-600">You pay the freight to Rihla when you post (simulated). Rihla holds it and pays the driver after delivery. Cancel before pickup for a full refund.</span>
               </span>
             </button>
             {tabby.enabled && (
@@ -430,7 +432,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
                 <dd className="text-end">Demo Finance Partner (simulated)</dd>
               </dl>
               <p className="rounded-lg bg-navy-50 p-3 text-xs text-slate-600">
-                Once delivery is confirmed, the finance partner pays the freight to Rihla and Rihla pays the driver 100%. You repay the finance partner the total above by the due date.
+                Once delivery is confirmed, the finance partner pays the freight to Rihla and Rihla pays the driver. You repay the finance partner the total above by the due date.
               </p>
               {!otpSent ? (
                 <Button type="button" variant="brand" size="lg" className="w-full" onClick={sendOtp} data-testid="send-key-facts-otp">

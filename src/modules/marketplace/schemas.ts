@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { VEHICLE_TYPE_VALUES } from "@/modules/fleet/vehicleTypes";
+import { capacityFor, VEHICLE_TYPE_VALUES } from "@/modules/fleet/vehicleTypes";
 
 const lat = z.number().min(-90).max(90);
 const lng = z.number().min(-180).max(180);
@@ -20,6 +20,10 @@ export const postLoadSchema = z
     keyFactsOtp: z.string().optional(),
     /** Tabby needs a buyer email. */
     buyerEmail: z.string().trim().email("Enter a valid email").max(120).optional(),
+  })
+  .refine((v) => v.weightTonnes <= (capacityFor(v.vehicleType) ?? Infinity), {
+    message: "Too heavy for this vehicle — choose a bigger vehicle or lower the weight",
+    path: ["weightTonnes"],
   })
   .refine((v) => v.pickupWindowEnd > v.pickupWindowStart, { message: "Pickup window end must be after the start", path: ["pickupWindowEnd"] })
   .refine((v) => v.paymentMethod !== "PAY_LATER" || v.tenorDays !== undefined, { message: "Choose a Pay Later tenor", path: ["tenorDays"] })

@@ -121,7 +121,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
                   <div className="rounded-lg border border-sky-200 bg-sky-50 p-4">
                     <p className="font-semibold">Delivered {formatDateTime(trip.deliveredAt, actor.timezone)}</p>
                     <p className="mb-3 text-sm text-slate-600">
-                      Check the proof of delivery. Confirm to release the driver&apos;s full payment (100%), or raise a dispute. Auto-confirms at {formatDateTime(confirmBy, actor.timezone)} if no dispute is raised.
+                      Check the proof of delivery. Confirm to release the driver&apos;s payment, or raise a dispute. Auto-confirms at {formatDateTime(confirmBy, actor.timezone)} if no dispute is raised.
                     </p>
                     <div className="flex flex-wrap items-start gap-2">
                       <ActionButton endpoint={`/api/trips/${trip.id}/action`} body={{ action: "CONFIRM_DELIVERY" }} variant="success" size="lg" data-testid="confirm-delivery">
@@ -248,7 +248,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
                   {payouts.map((p) => (
                     <div key={p.id} className="flex items-center justify-between gap-2">
                       <span>
-                        Driver payment (100%) · {formatMoney(p.amountMinor, p.currency)}
+                        Driver payment · {formatMoney(p.amountMinor, p.currency)}
                         {p.lenderTxnRef && <span className="ms-1 font-mono text-xs text-slate-500">{p.lenderTxnRef}</span>}
                       </span>
                       <PayoutStatusChip status={p.status} />

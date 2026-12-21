@@ -239,7 +239,7 @@ async function releaseDriverPayment(
       return {};
     }
     const c = await requestPartnerDisbursement(tx, { tripId: trip.id, loadId: trip.loadId, amountMinor: dd.principalMinor, currency: dd.currency, countryCode: trip.countryCode, actorUserId: uid });
-    await recordTripEvent(tx, { tripId: trip.id, type: "DISBURSEMENT_REQUESTED", note: `Demo Finance Partner asked to pay the freight (${formatMoney(dd.principalMinor, dd.currency)}) to Rihla; Rihla then pays the driver 100%`, actorUserId: uid });
+    await recordTripEvent(tx, { tripId: trip.id, type: "DISBURSEMENT_REQUESTED", note: `Demo Finance Partner asked to pay the freight (${formatMoney(dd.principalMinor, dd.currency)}) to Rihla; Rihla then pays the driver`, actorUserId: uid });
     return { disbursementId: c.id };
   }
   const collections = await collectionsForLoad(trip.loadId, tx);
@@ -278,7 +278,7 @@ export async function payDriverFromRihla(tx: Db, tripId: string, uid: string | n
     countryCode: trip.countryCode,
     actorUserId: uid,
   });
-  if (created) await recordTripEvent(tx, { tripId: trip.id, type: "PAYOUT_INSTRUCTED", note: `Rihla is paying the driver the full freight of ${formatMoney(trip.priceMinor, trip.load.currency)} (100%)`, actorUserId: uid });
+  if (created) await recordTripEvent(tx, { tripId: trip.id, type: "PAYOUT_INSTRUCTED", note: `Rihla is paying the driver ${formatMoney(trip.priceMinor, trip.load.currency)}`, actorUserId: uid });
   return payout.id;
 }
 

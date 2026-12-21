@@ -51,7 +51,7 @@ export default async function Landing() {
         <div className="grid gap-4 self-center">
           {[
             { icon: <Banknote />, title: "Pay Later for agencies", body: "Book a truck today, repay the finance partner in 30, 45 or 60 days. Fees shown upfront, never hidden." },
-            { icon: <BadgeCheck />, title: "Drivers paid fast", body: "100% of the freight as soon as delivery is confirmed — paid by Rihla, with a bank reference." },
+            { icon: <BadgeCheck />, title: "Drivers paid fast", body: "Paid by Rihla as soon as delivery is confirmed, with a bank reference." },
             { icon: <MapPinned />, title: "Live tracking & OTP handover", body: "Pickup and delivery are confirmed by one-time codes and photos. Follow every truck live on the map." },
           ].map((f) => (
             <div key={f.title} className="flex gap-4 rounded-2xl border border-white/10 bg-white/5 p-5">

@@ -63,7 +63,7 @@ The seed also creates:
 | Command | What it does |
 |---|---|
 | `npm run dev` / `npm run build && npm start` | Development / production server |
-| `npm run seed` | Wipe and re-seed the demo data (same as **Admin → Reset demo**) |
+| `npm run seed` | Re-seed the demo data (same as **Admin → Reset demo**): deletes all activity and the demo accounts, keeps real sign-ups |
 | `npm test` | Unit tests: state machines, credit maths, fees, ledger balance, payout idempotency (uses the DB), RazorpayX adapter (mocked HTTP) |
 | `npm run e2e` | Playwright: runs the whole demo script below, plus authorization checks. Starts `npm run dev` if nothing is listening; set `E2E_BASE_URL` to test a running server. **It resets the demo data.** |
 | `npm run typecheck`, `npm run lint` | Strict TS and ESLint (no `any`; module boundaries enforced) |
@@ -81,7 +81,7 @@ Use two browsers or windows: agency on a laptop, driver on a phone (or a 360 px 
    - Tap the *Mumbai → Pune* lane. The OSRM route is drawn.
    - Enter 9 t, *32 ft multi axle*, price 28,000, then choose **Rihla Pay Later → 30 days**.
    - Review the key-facts card (amount, fee 1.5% = ₹420, total, due-date rule, late fee). Send the OTP, enter **123456**, and post.
-3. **Driver: Loads → Accept.** The load appears only for drivers with a matching vehicle type ("All vehicles" shows everything). The driver can also **Place bid** at their own price.
+3. **Driver: Loads → Accept.** Drivers only see loads their vehicle can carry: the same kind of vehicle at the same or a smaller size (a 5 ton open body also sees 1 and 3 ton open-body loads), and never a load heavier than their vehicle's capacity. The driver can also **Place bid** at their own price.
 4. **Agency: Load detail** shows the driver.
    - Demo Finance Partner approves the loan in about 2 s. Or switch to the Lender console and press **Approve** — set `DRAWDOWN_AUTO_APPROVE_MS` high if you want to do it by hand.
    - The agency home shows *Available credit* lower by ₹28,000.

@@ -11,6 +11,7 @@ import { getRoute } from "@/lib/geo/services";
 import { verifyOtp } from "@/modules/identity/service";
 import { assertCanFinance, getCreditSummary, keyFactsFor } from "@/modules/credit/service";
 import { getDriverById } from "@/modules/fleet/service";
+import { capacityFor, loadTypesFor } from "@/modules/fleet/vehicleTypes";
 import { collectionKeys, recordDirectPayment, startTabbyCheckout, type TabbyCheckoutResult } from "@/modules/payments/collections";
 import { tabbyCurrencyOk, tabbyEnabled } from "@/modules/payments/tabby";
 import { recordTripEvent } from "@/modules/trips/service";
@@ -143,12 +144,17 @@ export async function checkoutLoadWithTabby(actor: Actor, loadId: string, buyerE
   });
 }
 
-export async function listOpenLoads(actor: Actor, opts: { all?: boolean } = {}) {
+/** Open loads this driver's vehicle can carry: same kind of vehicle at the same or a smaller size, weight within capacity. */
+export async function listOpenLoads(actor: Actor) {
   if (actor.role !== "DRIVER" || !actor.driverId) throw forbidden();
   const driver = await getDriverById(actor.driverId);
-  const where: Prisma.LoadWhereInput = { trip: { status: "POSTED", driverId: null } };
-  if (driver) where.countryCode = driver.countryCode;
-  if (!opts.all && driver?.vehicleType) where.vehicleType = driver.vehicleType;
+  if (!driver?.vehicleType) return [];
+  const where: Prisma.LoadWhereInput = {
+    trip: { status: "POSTED", driverId: null },
+    countryCode: driver.countryCode,
+    vehicleType: { in: loadTypesFor(driver.vehicleType) as VehicleType[] },
+    weightTonnes: { lte: capacityFor(driver.vehicleType) ?? 0 },
+  };
   return db.load.findMany({
     where,
     orderBy: { pickupWindowStart: "asc" },

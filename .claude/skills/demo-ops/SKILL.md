@@ -14,7 +14,9 @@ description: Run and reset the Rihla investor demo locally or in production — 
   `CONFIRM_WINDOW_HOURS=24`.
 
 ## Data
-- `npm run seed` wipes and re-creates: 3 verified agencies + 1 pending, 6 verified drivers + 1 pending, credit
+- `npm run seed` / Reset demo deletes ALL activity (loads, trips, bids, payments, ledger, audit, OTPs) and the demo
+  accounts (ids `usr_demo_` / `org_demo_` / `drv_demo_`), but KEEPS real sign-ups with their documents, credit limits
+  and vehicle requests (`wipeDemoData` in seed.ts). It then re-creates: 3 verified agencies + 1 pending, 7 verified drivers + 1 pending, credit
   lines, ~40 trips over 8 weeks (India corridors + Dubai–Abu Dhabi, hard-coded polylines, no network needed),
   and SAMPLE-stamped placeholder documents uploaded to storage. Code: `src/modules/admin/seed.ts`.
 - Production seeds only when the DB is empty (`seed:if-empty` on container start). To reset live data, ask the

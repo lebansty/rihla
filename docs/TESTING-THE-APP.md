@@ -40,8 +40,9 @@ On the login page each of these has a one-tap **demo login** button, so you don'
 | Driver (UAE) — 40 ft container trailer | Faisal Khan | +971 50 000 0002 |
 
 ### Start from clean data (recommended)
-Log in as **Admin** → press **Reset demo** → confirm. All data is wiped and the standard demo set is
-reloaded: 41 trips, 3 approved agencies and 1 waiting, 7 approved drivers and 1 waiting. Do this before every
+Log in as **Admin** → press **Reset demo** → confirm. All loads, trips, bids and payments are deleted (for
+everyone) and the demo accounts are re-created. **Accounts people signed up for themselves are kept**, with their
+documents, approval and vehicle; only their old trips are gone. The standard demo set is reloaded: 41 trips, 3 approved agencies and 1 waiting, 7 approved drivers and 1 waiting. Do this before every
 investor demo.
 
 ---

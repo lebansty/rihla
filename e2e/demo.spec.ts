@@ -137,7 +137,7 @@ test("investor demo script works end to end", async ({ browser, request }) => {
 
   await agency.reload();
   await agency.getByTestId("confirm-delivery").click();
-  await expect(agency.getByTestId("payment-card")).toContainText(/Driver payment \(100%\) · ₹28,000[\s\S]*Paid/, { timeout: 30_000 });
+  await expect(agency.getByTestId("payment-card")).toContainText(/Driver payment · ₹28,000[\s\S]*Paid/, { timeout: 30_000 });
   await driver.bringToFront();
   await driver.goto("/driver/earnings");
   await expect(driver.locator(`[data-trip-id="${tripId}"]`).getByTestId("earning-payment")).toContainText(/₹28,000[\s\S]*Paid by Rihla[\s\S]*RIH-UTR-\d{6}/, { timeout: 30_000 });

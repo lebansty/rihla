@@ -1,6 +1,7 @@
 /**
  * Rihla vehicle catalogue. A driver registers exactly one vehicle from this list (plus its plate number);
- * agencies pick the vehicle a load needs, and matching is by exact type.
+ * agencies pick the vehicle a load needs. A driver sees and can take loads their vehicle can carry: same kind of
+ * vehicle at the same or a smaller size, and weight within capacity (see `vehicleFit`).
  * Values must match the Prisma `VehicleType` enum (unit-tested).
  */
 export interface VehicleTypeInfo {
@@ -62,6 +63,45 @@ export function vehicleLabel(v: string | null | undefined): string {
 
 export function capacityFor(v: string): number | null {
   return VEHICLE_TYPES.find((t) => t.value === v)?.capacityTonnes ?? null;
+}
+
+/**
+ * What kind of work a vehicle does. A driver can carry a load that needs the same kind of vehicle at the same or a
+ * smaller size: a 5 ton open body can take a 3 ton open-body load, a 40 ft container trailer can take a 20 ft
+ * container, a 7 ton forklift can do a 3 ton forklift job. Body kinds never mix (an open body can't do a reefer load).
+ */
+function kindOf(v: string): string {
+  const ton = /^T\d+_(\w+)$/.exec(v);
+  if (ton) return ton[1]; // OPEN, COVERED, CHILLER, REEFER, BOOM, BREAKDOWN
+  if (v === "FT20_COVERED" || v === "FT20_CHILLER" || v === "FT20_REEFER") return v.slice(5);
+  if (v === "FT20_CONTAINER" || v === "FT40_CONTAINER_TRAILER" || v === "FT40_TRAILER_CRANE") return "CONTAINER";
+  if (v.startsWith("FORKLIFT_")) return "FORKLIFT";
+  if (v.startsWith("CRANE_")) return "CRANE";
+  return v; // FT40_FLATBED, FT40_SIDE_CURTAIN: only their own type
+}
+
+/** Load types (the vehicle a load asks for) that a driver with this vehicle can carry. */
+export function loadTypesFor(driverVehicle: string): VehicleTypeValue[] {
+  const mine = VEHICLE_TYPES.find((t) => t.value === driverVehicle);
+  if (!mine) return [];
+  return VEHICLE_TYPES.filter((t) => {
+    // A load that needs the on-board crane can only go on a trailer with a crane.
+    if (t.value === "FT40_TRAILER_CRANE" && driverVehicle !== "FT40_TRAILER_CRANE") return false;
+    return kindOf(t.value) === kindOf(mine.value) && t.capacityTonnes <= mine.capacityTonnes;
+  }).map((t) => t.value);
+}
+
+/**
+ * Can this driver's vehicle carry the load? Same kind of vehicle at the same or a smaller size, and the load's
+ * weight must not exceed the vehicle's capacity. Returns the reason when it can't.
+ */
+export function vehicleFit(driverVehicle: string | null | undefined, load: { vehicleType: string; weightTonnes: number }): { ok: true } | { ok: false; reason: string } {
+  if (!driverVehicle) return { ok: false, reason: "Your vehicle type is not set — contact Rihla." };
+  const cap = capacityFor(driverVehicle);
+  if (!loadTypesFor(driverVehicle).includes(load.vehicleType as VehicleTypeValue))
+    return { ok: false, reason: `This load needs a ${vehicleLabel(load.vehicleType)}. Your vehicle (${vehicleLabel(driverVehicle)}) can't carry it.` };
+  if (cap !== null && load.weightTonnes > cap) return { ok: false, reason: `This load weighs ${load.weightTonnes} t. Your vehicle carries up to ${cap} t.` };
+  return { ok: true };
 }
 
 /** Vehicle / plate number: letters and digits only after removing spaces and dashes (e.g. MH12AB1234, DXBA12345). */

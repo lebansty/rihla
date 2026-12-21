@@ -62,7 +62,7 @@ export default async function Earnings() {
                       {t("driver.paidBy")} · <span className="font-mono">{pay.lenderTxnRef}</span> · {formatDateTime(pay.paidAt, actor.timezone)}
                     </p>
                   ) : (
-                    <p className="text-[11px] text-slate-500">Rihla pays you 100% after delivery is confirmed</p>
+                    <p className="text-[11px] text-slate-500">Rihla pays you after delivery is confirmed</p>
                   )}
                 </div>
               )}
