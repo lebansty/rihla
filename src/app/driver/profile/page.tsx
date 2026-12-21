@@ -1,10 +1,12 @@
 import { requirePageActor } from "@/lib/auth/actor";
-import { getDriverById } from "@/modules/fleet/service";
+import { getDriverById, vehicleChangeRequestsForDriver } from "@/modules/fleet/service";
+import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
+import { formatDateTime } from "@/lib/format";
 import { listDocuments } from "@/modules/documents/service";
 import { Alert, Card } from "@/components/ui/primitives";
-import { VerificationChip } from "@/components/status";
+import { ChangeRequestChip, VerificationChip } from "@/components/status";
 import { DocThumb } from "@/components/trip-parts";
-import { ProfileForm } from "./form";
+import { VehicleChangeForm } from "./form";
 
 export const dynamic = "force-dynamic";
 
@@ -14,13 +16,16 @@ export default async function DriverProfile({ searchParams }: { searchParams: Pr
   const docs = await listDocuments("DRIVER", actor.driverId!);
   const welcome = (await searchParams).welcome === "1";
   if (!driver) return null;
+  const requests = await vehicleChangeRequestsForDriver(driver.id);
+  const pending = requests.find((r) => r.status === "PENDING");
+  const last = requests[0];
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Profile</h1>
         <VerificationChip status={driver.verificationStatus} />
       </div>
-      {welcome && <Alert tone="success">Welcome to Rihla! Add your truck type and capacity below. Our team will verify your documents shortly.</Alert>}
+      {welcome && <Alert tone="success">Welcome to Rihla! Our team will verify your documents shortly.</Alert>}
       <Card className="p-4">
         <dl className="grid grid-cols-2 gap-3 text-sm">
           <div>
@@ -32,10 +37,6 @@ export default async function DriverProfile({ searchParams }: { searchParams: Pr
             <dd className="font-semibold">{actor.phone}</dd>
           </div>
           <div>
-            <dt className="text-xs text-slate-500">RC number</dt>
-            <dd className="font-mono font-semibold">{driver.rcNumber}</dd>
-          </div>
-          <div>
             <dt className="text-xs text-slate-500">Licence number</dt>
             <dd className="font-mono font-semibold">{driver.licenceNumber}</dd>
           </div>
@@ -45,7 +46,35 @@ export default async function DriverProfile({ searchParams }: { searchParams: Pr
           </div>
         </dl>
       </Card>
-      <ProfileForm truckType={driver.truckType} capacityTonnes={driver.capacityTonnes} />
+      <Card className="space-y-3 p-4" data-testid="vehicle-card">
+        <p className="font-semibold">Your vehicle</p>
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          <div className="col-span-2">
+            <dt className="text-xs text-slate-500">Vehicle type</dt>
+            <dd className="font-semibold">{driver.vehicleType ? vehicleLabel(driver.vehicleType) : "Not set — contact Rihla"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Vehicle number</dt>
+            <dd className="font-mono font-semibold">{driver.vehicleNumber}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Capacity</dt>
+            <dd className="font-semibold">{driver.capacityTonnes ? `${driver.capacityTonnes} t` : "—"}</dd>
+          </div>
+        </dl>
+        {last && (
+          <div className="rounded-lg border border-navy-100 bg-navy-50/50 p-3 text-sm" data-testid="vehicle-change-status">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">Change request: {vehicleLabel(last.vehicleType)} · <span className="font-mono">{last.vehicleNumber}</span></span>
+              <ChangeRequestChip status={last.status} />
+            </div>
+            <p className="mt-1 text-xs text-slate-500">Sent {formatDateTime(last.createdAt, driver.countryCode === "AE" ? "Asia/Dubai" : "Asia/Kolkata")}</p>
+            {last.status === "REJECTED" && last.reason && <p className="mt-1 text-sm text-red-700">Reason: {last.reason}</p>}
+          </div>
+        )}
+        <VehicleChangeForm disabled={!!pending} />
+        {pending && <p className="text-xs text-slate-500">You can send a new request after Rihla reviews this one.</p>}
+      </Card>
       <Card className="p-4">
         <p className="mb-3 font-semibold">Documents</p>
         <div className="grid grid-cols-2 gap-3">

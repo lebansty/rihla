@@ -5,7 +5,7 @@ import { config } from "@/lib/config";
 import { writeAudit } from "@/lib/audit";
 import { notFound } from "@/lib/http";
 import { Accounts, postTransaction } from "@/modules/ledger/service";
-import { lender } from "./lender";
+import { rail } from "./rail";
 
 /** One payout per trip per stage. Retrying with the same key can never create a second payout. */
 export function payoutKey(tripId: string, stage: PayoutStage): string {
@@ -57,7 +57,7 @@ export async function createPayoutInstruction(
   return { payout, created: true };
 }
 
-/** Send a PENDING instruction to the finance partner. Safe to call repeatedly: it atomically claims the row first. */
+/** Send a PENDING payout to Rihla's payout account (Rihla → driver). Safe to call repeatedly: it atomically claims the row first. */
 export async function dispatchPayout(payoutId: string): Promise<void> {
   const claimed = await db.payoutInstruction.updateMany({
     where: { id: payoutId, status: "PENDING" },
@@ -65,7 +65,7 @@ export async function dispatchPayout(payoutId: string): Promise<void> {
   });
   if (claimed.count === 0) return;
   const p = await db.payoutInstruction.findUniqueOrThrow({ where: { id: payoutId }, include: { driver: { include: { user: true } } } });
-  const adapter = lender();
+  const adapter = rail();
   try {
     const res = await adapter.sendPayoutInstruction({
       idempotencyKey: p.idempotencyKey,
@@ -76,7 +76,7 @@ export async function dispatchPayout(payoutId: string): Promise<void> {
       narration: "Rihla freight trip",
     });
     if (res.status === "FAILED") {
-      await db.payoutInstruction.update({ where: { id: p.id }, data: { status: "FAILED", lenderTxnRef: res.lenderTxnRef, failureReason: res.failureReason ?? "Rejected by finance partner" } });
+      await db.payoutInstruction.update({ where: { id: p.id }, data: { status: "FAILED", lenderTxnRef: res.lenderTxnRef, failureReason: res.failureReason ?? "Rejected by the payout bank" } });
       return;
     }
     const auto = adapter.simulated && config().DEMO_MODE ? new Date(Date.now() + config().PAYOUT_AUTO_COMPLETE_MS) : null;
@@ -88,7 +88,7 @@ export async function dispatchPayout(payoutId: string): Promise<void> {
   }
 }
 
-/** Mark a payout as paid by the finance partner and cascade to the loan and trip. Idempotent. */
+/** Mark a payout as paid by Rihla and cascade to the trip. Idempotent. */
 export async function completePayout(payoutId: string, actorUserId: string | null, utr?: string): Promise<PayoutInstruction> {
   const p0 = await db.payoutInstruction.findUnique({ where: { id: payoutId } });
   if (!p0) throw notFound("Payout not found");
@@ -96,7 +96,6 @@ export async function completePayout(payoutId: string, actorUserId: string | nul
   // Manual "Pay now" on a not-yet-dispatched payout: dispatch first so it gets a lender reference.
   if (p0.status === "PENDING") await dispatchPayout(payoutId);
 
-  const { onPayoutPaid: creditOnPaid } = await import("@/modules/credit/service");
   const { onPayoutPaid: tripOnPaid } = await import("@/modules/trips/service");
 
   return db.$transaction(async (tx) => {
@@ -111,14 +110,13 @@ export async function completePayout(payoutId: string, actorUserId: string | nul
       refId: p.id,
       currency: p.currency,
       countryCode: p.countryCode,
-      memo: `Freight paid to driver in full by finance partner (${p.lenderTxnRef})`,
+      memo: `Freight paid to driver in full by Rihla (${p.lenderTxnRef})`,
       lines: [
         { account: Accounts.driverPayable(p.tripId), debitMinor: p.amountMinor },
-        { account: Accounts.settlement, creditMinor: p.amountMinor },
+        { account: Accounts.fundsHeld, creditMinor: p.amountMinor },
       ],
     });
     await writeAudit(tx, { actorUserId, action: "PAYOUT_PAID", entityType: "PayoutInstruction", entityId: p.id, before: { status: "PROCESSING" }, after: p });
-    if (p.drawdownId) await creditOnPaid(tx, p.drawdownId, p.stage, actorUserId);
     await tripOnPaid(tx, p.tripId, p.stage, p, actorUserId);
     return p;
   });
@@ -136,7 +134,7 @@ export async function processPayouts(): Promise<void> {
   });
   for (const p of stuck) await dispatchPayout(p.id);
 
-  const adapter = lender();
+  const adapter = rail();
   if (!adapter.simulated) {
     const open = await db.payoutInstruction.findMany({
       where: { status: "PROCESSING", lenderTxnRef: { not: null }, updatedAt: { lte: new Date(now.getTime() - 5_000) } },

@@ -1,7 +1,8 @@
 // Demo data. Everything here is clearly fake: names carry "(Demo)", phone numbers are placeholder ranges,
 // and every document is stamped SAMPLE. Used by `npm run seed` and the admin "Reset demo" button.
 import { randomUUID } from "crypto";
-import type { DocKind, DocOwnerType, Prisma, PrismaClient, TruckType } from "@prisma/client";
+import type { DocKind, DocOwnerType, Prisma, PrismaClient, VehicleType } from "@prisma/client";
+import { capacityFor } from "@/modules/fleet/vehicleTypes";
 import { storage, wipeLocalUploads } from "@/lib/storage";
 import { applyBps } from "@/lib/money";
 import { pathLength, resample, bearing, type LatLng } from "@/lib/geo/geo";
@@ -121,7 +122,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
   const now = Date.now();
 
   await prisma.$executeRawUnsafe(
-    `TRUNCATE "LedgerEntry","AuditLog","Otp","LocationPing","TripEvent","Repayment","PayoutInstruction","Drawdown","CreditLine","Trip","Load","Document","Driver","Membership","User","Organization" CASCADE`,
+    `TRUNCATE "Bid","Collection","VehicleChangeRequest","LedgerEntry","AuditLog","Otp","LocationPing","TripEvent","Repayment","PayoutInstruction","Drawdown","CreditLine","Trip","Load","Document","Driver","Membership","User","Organization" CASCADE`,
   );
   await wipeLocalUploads();
 
@@ -154,19 +155,20 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
 
   // ---------- drivers
   const drivers = [
-    { id: "drv_demo_arjun", userId: DEMO_IDS.driverUser, name: "Arjun Rao (Demo)", company: null, phone: "+919000000002", rc: "MH12DM0001", lic: "MH12-20200000001", truck: "FT32_MULTI_AXLE", cap: 18, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
-    { id: "drv_demo_imran", userId: "usr_demo_drv2", name: "Imran Shaikh (Demo)", company: "Konkan Roadlines (Demo)", phone: "+919000000011", rc: "MH04DM0002", lic: "MH04-20180000002", truck: "FT32_SINGLE_AXLE", cap: 15, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
+    { id: "drv_demo_arjun", userId: DEMO_IDS.driverUser, name: "Arjun Rao (Demo)", company: null, phone: "+919000000002", rc: "MH12DM0001", lic: "MH12-20200000001", truck: "T10_OPEN", cap: 10, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
+    { id: "drv_demo_imran", userId: "usr_demo_drv2", name: "Imran Shaikh (Demo)", company: "Konkan Roadlines (Demo)", phone: "+919000000011", rc: "MH04DM0002", lic: "MH04-20180000002", truck: "T10_COVERED", cap: 10, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
     { id: "drv_demo_gurpreet", userId: "usr_demo_drv3", name: "Gurpreet Singh (Demo)", company: "Konkan Roadlines (Demo)", phone: "+919000000012", rc: "DL01DM0003", lic: "DL01-20170000003", truck: "FT20_CONTAINER", cap: 12, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
-    { id: "drv_demo_senthil", userId: "usr_demo_drv4", name: "Senthil Kumar (Demo)", company: "Southern Star Transport (Demo)", phone: "+919000000013", rc: "TN09DM0004", lic: "TN09-20160000004", truck: "FT19", cap: 9, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
-    { id: "drv_demo_rakesh", userId: "usr_demo_drv5", name: "Rakesh Patel (Demo)", company: null, phone: "+919000000014", rc: "GJ01DM0005", lic: "GJ01-20190000005", truck: "FT17", cap: 7, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
-    { id: "drv_demo_faisal", userId: "usr_demo_drv6", name: "Faisal Khan (Demo)", company: null, phone: "+971500000002", rc: "DXB12345", lic: "DXB-LIC-000006", truck: "TRAILER", cap: 25, country: "AE", tz: "Asia/Dubai", status: "VERIFIED" as const },
-    { id: "drv_demo_pending", userId: "usr_demo_drv7", name: "Vikram Joshi (Demo)", company: null, phone: "+919000000015", rc: "MH14PD0042", lic: "MH14-20210000042", truck: "FT32_MULTI_AXLE", cap: 16, country: "IN", tz: "Asia/Kolkata", status: "PENDING" as const },
+    { id: "drv_demo_senthil", userId: "usr_demo_drv4", name: "Senthil Kumar (Demo)", company: "Southern Star Transport (Demo)", phone: "+919000000013", rc: "TN09DM0004", lic: "TN09-20160000004", truck: "T7_COVERED", cap: 7, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
+    { id: "drv_demo_rakesh", userId: "usr_demo_drv5", name: "Rakesh Patel (Demo)", company: null, phone: "+919000000014", rc: "GJ01DM0005", lic: "GJ01-20190000005", truck: "T5_COVERED", cap: 5, country: "IN", tz: "Asia/Kolkata", status: "VERIFIED" as const },
+    { id: "drv_demo_faisal", userId: "usr_demo_drv6", name: "Faisal Khan (Demo)", company: null, phone: "+971500000002", rc: "DXB12345", lic: "DXB-LIC-000006", truck: "FT40_CONTAINER_TRAILER", cap: 30, country: "AE", tz: "Asia/Dubai", status: "VERIFIED" as const },
+    { id: "drv_demo_rashid", userId: "usr_demo_drv8", name: "Rashid Al Amiri (Demo)", company: "Gulf Haulage (Demo)", phone: "+971500000003", rc: "AUH67890", lic: "AUH-LIC-000008", truck: "FT40_CONTAINER_TRAILER", cap: 30, country: "AE", tz: "Asia/Dubai", status: "VERIFIED" as const },
+    { id: "drv_demo_pending", userId: "usr_demo_drv7", name: "Vikram Joshi (Demo)", company: null, phone: "+919000000015", rc: "MH14PD0042", lic: "MH14-20210000042", truck: "T10_OPEN", cap: 10, country: "IN", tz: "Asia/Kolkata", status: "PENDING" as const },
   ];
   for (const d of drivers) {
     const verified = d.status === "VERIFIED";
     await prisma.user.create({ data: { id: d.userId, phone: d.phone, name: d.name, role: "DRIVER", countryCode: d.country, timezone: d.tz } });
     await prisma.driver.create({
-      data: { id: d.id, userId: d.userId, name: d.name, companyName: d.company, rcNumber: d.rc, licenceNumber: d.lic, truckType: d.truck as TruckType, capacityTonnes: d.cap, countryCode: d.country, verificationStatus: d.status, verifiedAt: verified ? new Date(now - 65 * DAY) : null, available: true },
+      data: { id: d.id, userId: d.userId, name: d.name, companyName: d.company, vehicleNumber: d.rc, licenceNumber: d.lic, vehicleType: d.truck as VehicleType, capacityTonnes: capacityFor(d.truck as VehicleType) ?? d.cap, countryCode: d.country, verificationStatus: d.status, verifiedAt: verified ? new Date(now - 65 * DAY) : null, available: true },
     });
     await putDoc(prisma, "DRIVER", d.id, "RC", samplePng(`RC ${d.rc}`, [222, 232, 214]), "image/png", d.country, verified);
     await putDoc(prisma, "DRIVER", d.id, "LICENCE", await samplePdf("Driving licence", [`Name: ${d.name}`, `Licence no: ${d.lic}`, "Class: Heavy goods vehicle (fictional)"]), "application/pdf", d.country, verified);
@@ -178,7 +180,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
     { corridor: "DEL-JAI", agencies: ["org_demo_bluewater"], drivers: ["drv_demo_gurpreet", "drv_demo_arjun"] },
     { corridor: "CHE-BLR", agencies: [DEMO_IDS.agencyOrg, "org_demo_bluewater"], drivers: ["drv_demo_senthil"] },
     { corridor: "AMD-STV", agencies: [DEMO_IDS.agencyOrg], drivers: ["drv_demo_rakesh", "drv_demo_imran"] },
-    { corridor: "DXB-AUH", agencies: ["org_demo_desertrose"], drivers: ["drv_demo_faisal"] },
+    { corridor: "DXB-AUH", agencies: ["org_demo_desertrose"], drivers: ["drv_demo_faisal", "drv_demo_rashid"] },
   ];
   const weights = [0.32, 0.2, 0.18, 0.18, 0.12];
   const perWeek = [3, 3, 4, 4, 5, 6, 6, 4]; // 35 closed/settled history trips; + 5 live/recent below = 40
@@ -203,7 +205,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
     const dur = Math.round(c.hours * 3600);
     const geometry = resample(c.path, 40);
     const driver = opts.driverId ? driverById[opts.driverId] : null;
-    const truck = (driver?.truck ?? pick(["FT32_MULTI_AXLE", "FT19", "FT20_CONTAINER"])) as TruckType;
+    const truck = (driver?.truck ?? pick(["T10_OPEN", "T7_COVERED", "FT20_CONTAINER"])) as VehicleType;
     const t0 = opts.createdAt;
     const accepted = t0 + (1 + r() * 5) * HOUR;
     const atPickup = accepted + (2 + r() * 6) * HOUR;
@@ -233,7 +235,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
         pickupWindowEnd: new Date(t0 + 10 * HOUR),
         goodsType: pick(c.goods),
         weightTonnes: Math.round((4 + r() * 10) * 10) / 10,
-        truckType: truck,
+        vehicleType: truck,
         priceMinor: price,
         currency: c.currency,
         paymentMethod: opts.payLater ? "PAY_LATER" : "DIRECT",
@@ -251,6 +253,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
         loadId: load.id,
         driverId: s === "POSTED" ? null : opts.driverId,
         status: s,
+        priceMinor: price,
         pickupOtp: String(1000 + Math.floor(r() * 8999)),
         deliveryOtp: String(1000 + Math.floor(r() * 8999)),
         acceptedAt: reached(1) ? new Date(accepted) : null,
@@ -285,7 +288,52 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
       add("STATUS", driverPaid, "Driver paid in full. Trip closed.", "POD_VERIFIED", "CLOSED");
     }
 
-    // ---- money
+    // ---- money. Every rupee/dirham reaches Rihla first (agency prepayment or partner disbursement); Rihla pays the driver.
+    const ccy = c.currency;
+    const ledger: Prisma.LedgerEntryCreateManyInput[] = [];
+    const txn = (at: number, refType: string, refId: string, memo: string, lines: [string, number, number][]) => {
+      const txnId = randomUUID();
+      for (const [account, dr, cr] of lines) ledger.push({ txnId, account, debitMinor: dr, creditMinor: cr, currency: ccy, refType, refId, memo, countryCode: c.country, createdAt: new Date(at) });
+    };
+    const payDriver = async (drawdownId: string | null) => {
+      const at = driverPaid;
+      const utr = ref(r, "RIH-UTR");
+      const p = await prisma.payoutInstruction.create({
+        data: { tripId: trip.id, drawdownId, driverId: opts.driverId!, stage: "FULL", amountMinor: price, currency: ccy, idempotencyKey: `trip:${trip.id}:full`, status: "PAID", lenderTxnRef: utr, paidAt: new Date(at), countryCode: c.country, createdAt: new Date(at - 4000) },
+      });
+      txn(at, "PayoutInstruction", p.id, `Freight paid to driver in full by Rihla (${utr})`, [
+        [`DRIVER_PAYABLE:${trip.id}`, price, 0],
+        ["RIHLA_FUNDS_HELD", 0, price],
+      ]);
+      add("PAYOUT_INSTRUCTED", at - 4000, "Rihla sent the full freight (100%) to the driver");
+      add("DRIVER_PAID", at, `Full freight paid to driver by Rihla · ${utr}`);
+    };
+    if (!opts.payLater) {
+      const colRef = ref(r, "RIH-COL");
+      const refunded = s === "CANCELLED";
+      const col = await prisma.collection.create({
+        data: { loadId: load.id, tripId: trip.id, source: "AGENCY_DIRECT", purpose: "POSTING", status: refunded ? "REFUNDED" : "RECEIVED", amountMinor: price, receivedMinor: price, refundedMinor: refunded ? price : 0, currency: ccy, idempotencyKey: `load:${load.id}:prepay`, providerRef: colRef, receivedAt: new Date(t0), countryCode: c.country, createdAt: new Date(t0) },
+      });
+      txn(t0, "Collection", col.id, `Agency paid freight to Rihla (${colRef})`, [
+        ["RIHLA_FUNDS_HELD", price, 0],
+        [`AGENCY_PREPAYMENT:${load.id}`, 0, price],
+      ]);
+      add("FUNDS_RECEIVED", t0 + 1000, `Rihla received the freight from the agency · ${colRef}`);
+      if (refunded) {
+        txn(t0 + 3 * HOUR, "Collection", col.id, "Load cancelled: freight refunded to agency", [
+          [`AGENCY_PREPAYMENT:${load.id}`, price, 0],
+          ["RIHLA_FUNDS_HELD", 0, price],
+        ]);
+        add("REFUNDED", t0 + 3 * HOUR + 1000, "Freight refunded to the agency");
+      }
+      if (reached(7)) {
+        txn(podVerified, "Trip", trip.id, "Delivery confirmed: agency prepayment released to the driver", [
+          [`AGENCY_PREPAYMENT:${load.id}`, price, 0],
+          [`DRIVER_PAYABLE:${trip.id}`, 0, price],
+        ]);
+        await payDriver(null);
+      }
+    }
     if (opts.payLater && reached(1)) {
       const feeBps = FEE_BPS[opts.tenor];
       const fee = applyBps(price, feeBps);
@@ -309,7 +357,6 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
         }
       }
       const loanRef = ref(r, "DFP-LN");
-      const ccy = c.currency;
       const orgId = opts.agencyId;
       const dd = await prisma.drawdown.create({
         data: {
@@ -331,29 +378,25 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
       });
       add("FINANCE_REQUESTED", accepted, "Loan request sent to Demo Finance Partner");
       add("FINANCE_APPROVED", accepted + 2000, `Demo Finance Partner approved loan ${loanRef}`);
-      const ledger: Prisma.LedgerEntryCreateManyInput[] = [];
-      const txn = (at: number, refType: string, refId: string, memo: string, lines: [string, number, number][]) => {
-        const txnId = randomUUID();
-        for (const [account, dr, cr] of lines) ledger.push({ txnId, account, debitMinor: dr, creditMinor: cr, currency: ccy, refType, refId, memo, countryCode: c.country, createdAt: new Date(at) });
-      };
       txn(accepted + 2000, "Drawdown", dd.id, `Loan ${loanRef} approved: principal + finance fee owed by agency`, [
         [`LOAN_RECEIVABLE:${orgId}`, price + fee, 0],
         [`DRIVER_PAYABLE:${trip.id}`, 0, price],
         ["PARTNER_FEE_INCOME", 0, fee],
       ]);
-      // Drivers are paid 100% in one payout, only after delivery is confirmed.
+      // After delivery the partner disburses the freight to Rihla; Rihla then pays the driver 100%.
       if (reached(7)) {
-        const [stage, amt, at] = ["FULL" as const, price, driverPaid];
-        const utr = ref(r, "DFP-UTR");
-        const p = await prisma.payoutInstruction.create({
-          data: { tripId: trip.id, drawdownId: dd.id, driverId: opts.driverId!, stage, amountMinor: amt, currency: ccy, idempotencyKey: `trip:${trip.id}:${stage.toLowerCase()}`, status: "PAID", lenderTxnRef: utr, paidAt: new Date(at), countryCode: c.country, createdAt: new Date(at - 4000) },
+        const dsb = ref(r, "DFP-DSB");
+        const at = podVerified + 60_000;
+        const col = await prisma.collection.create({
+          data: { loadId: load.id, tripId: trip.id, source: "FINANCE_PARTNER", purpose: "DISBURSEMENT", status: "RECEIVED", amountMinor: price, receivedMinor: price, currency: ccy, idempotencyKey: `trip:${trip.id}:disburse`, providerRef: dsb, receivedAt: new Date(at), countryCode: c.country, createdAt: new Date(podVerified) },
         });
-        txn(at, "PayoutInstruction", p.id, `Freight paid to driver in full by finance partner (${utr})`, [
-          [`DRIVER_PAYABLE:${trip.id}`, amt, 0],
-          ["PARTNER_SETTLEMENT", 0, amt],
+        txn(at, "Collection", col.id, `Demo Finance Partner disbursed the freight to Rihla (${dsb})`, [
+          ["RIHLA_FUNDS_HELD", price, 0],
+          ["PARTNER_SETTLEMENT", 0, price],
         ]);
-        add("PAYOUT_INSTRUCTED", at - 4000, `Full freight (100%) sent to Demo Finance Partner for payout to the driver`);
-        add("DRIVER_PAID", at, `Full freight paid to driver by Demo Finance Partner · ${utr}`);
+        add("DISBURSEMENT_REQUESTED", podVerified + 1000, "Rihla asked Demo Finance Partner to disburse the freight");
+        add("FUNDS_RECEIVED", at, `Demo Finance Partner disbursed the freight to Rihla · ${dsb}`);
+        await payDriver(dd.id);
       }
       if (repaidAt) {
         const rpy = ref(r, "DFP-RPY");
@@ -364,8 +407,8 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
         ]);
         add("LOAN_REPAID", repaidAt, `Agency repaid ${rpy}`);
       }
-      await prisma.ledgerEntry.createMany({ data: ledger });
     }
+    if (ledger.length) await prisma.ledgerEntry.createMany({ data: ledger });
     await prisma.tripEvent.createMany({ data: ev });
     count++;
     return { trip, load, geometry, dur };
@@ -393,7 +436,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
   // ---------- live / recent trips (so the live map and queues have something to show)
   const mk = (key: string) => CORRIDORS.find((c) => c.key === key)!;
   const live1 = await createTrip({ corridor: mk("MUM-PUN"), agencyId: "org_demo_bluewater", driverId: "drv_demo_imran", createdAt: now - 6 * HOUR, status: "IN_TRANSIT", payLater: true, tenor: 30 });
-  const live2 = await createTrip({ corridor: mk("DXB-AUH"), agencyId: "org_demo_desertrose", driverId: "drv_demo_faisal", createdAt: now - 4 * HOUR, status: "IN_TRANSIT", payLater: true, tenor: 45 });
+  const live2 = await createTrip({ corridor: mk("DXB-AUH"), agencyId: "org_demo_desertrose", driverId: "drv_demo_rashid", createdAt: now - 4 * HOUR, status: "IN_TRANSIT", payLater: true, tenor: 45 });
   await createTrip({ corridor: mk("CHE-BLR"), agencyId: "org_demo_bluewater", driverId: "drv_demo_senthil", createdAt: now - 3 * HOUR, status: "ACCEPTED", payLater: true, tenor: 30 });
   const delivered = await createTrip({ corridor: mk("DEL-JAI"), agencyId: "org_demo_bluewater", driverId: "drv_demo_gurpreet", createdAt: now - 30 * HOUR, status: "DELIVERED", payLater: true, tenor: 45 });
   await createTrip({ corridor: mk("AMD-STV"), agencyId: DEMO_IDS.agencyOrg, driverId: "drv_demo_rakesh", createdAt: now - 2 * DAY, status: "CANCELLED", payLater: false, tenor: 30 });

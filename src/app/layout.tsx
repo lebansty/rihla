@@ -10,7 +10,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "sw
 
 export const metadata: Metadata = {
   title: { default: "Rihla — freight marketplace with Pay Later", template: "%s · Rihla" },
-  description: "Book verified trucks and pay later. Drivers are paid 100% after delivery by a licensed finance partner.",
+  description: "Book verified trucks and pay later. Rihla collects the freight and pays drivers 100% after delivery.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg", apple: "/icons/icon-192.png" },
   appleWebApp: { capable: true, title: "Rihla", statusBarStyle: "default" },

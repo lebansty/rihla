@@ -1,5 +1,6 @@
 import "server-only";
-import type { OtpPurpose, Role, User } from "@prisma/client";
+import type { OtpPurpose, Role, User, VehicleType } from "@prisma/client";
+import { capacityFor } from "@/modules/fleet/vehicleTypes";
 import { db } from "@/lib/db";
 import { conflict, notFound } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
@@ -81,7 +82,8 @@ export async function registerDriver(form: FormData): Promise<{ userId: string }
   const input = driverRegistrationSchema.parse({
     name: form.get("name"),
     companyName: form.get("companyName") || undefined,
-    rcNumber: form.get("rcNumber"),
+    vehicleType: form.get("vehicleType"),
+    vehicleNumber: form.get("vehicleNumber"),
     licenceNumber: form.get("licenceNumber"),
     phone: form.get("phone"),
   });
@@ -103,7 +105,9 @@ export async function registerDriver(form: FormData): Promise<{ userId: string }
         userId: user.id,
         name: input.name,
         companyName: input.companyName ?? null,
-        rcNumber: input.rcNumber,
+        vehicleNumber: input.vehicleNumber,
+        vehicleType: input.vehicleType as VehicleType,
+        capacityTonnes: capacityFor(input.vehicleType),
         licenceNumber: input.licenceNumber,
         countryCode: country,
       },

@@ -32,11 +32,20 @@ const schema = z.object({
   R2_SECRET_ACCESS_KEY: z.string().optional(),
   LOCAL_UPLOAD_DIR: z.string().default("./.uploads"),
 
-  LENDER_ADAPTER: z.enum(["simulated", "razorpayx_test"]).default("simulated"),
+  /** Rihla's payout account (Rihla → driver). razorpayx_test needs test-mode keys (rzp_test_…). */
+  PAYOUT_RAIL: z.enum(["simulated", "razorpayx_test"]).default("simulated"),
   RAZORPAYX_BASE_URL: z.string().default("https://api.razorpay.com/v1"),
   RAZORPAYX_KEY_ID: z.string().optional(),
   RAZORPAYX_KEY_SECRET: z.string().optional(),
   RAZORPAYX_ACCOUNT_NUMBER: z.string().optional(),
+
+  /** Tabby BNPL (AED/SAR only). "mock" = built-in test checkout; "sandbox" = Tabby test API with sk_test_ keys. */
+  TABBY_MODE: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["off", "mock", "sandbox"]).optional()),
+  TABBY_API_BASE: z.string().default("https://api.tabby.ai"),
+  TABBY_SECRET_KEY: z.string().optional(),
+  TABBY_MERCHANT_CODE: z.string().optional(),
+  /** Random value Tabby sends back in the X-Auth-Key header of every webhook. */
+  TABBY_WEBHOOK_SECRET: z.string().optional(),
 
   FEE_BPS_30: int(150),
   FEE_BPS_45: int(225),
@@ -52,6 +61,7 @@ const schema = z.object({
   FX_SAR_TO_INR: z.coerce.number().default(22.2),
 }).transform((c) => ({
   ...c,
+  TABBY_MODE: c.TABBY_MODE ?? (c.DEMO_MODE ? "mock" : "off"),
   S3_ENDPOINT: c.S3_ENDPOINT || (c.R2_ACCOUNT_ID ? `https://${c.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined),
   S3_BUCKET: c.S3_BUCKET || c.R2_BUCKET_NAME,
   S3_ACCESS_KEY_ID: c.S3_ACCESS_KEY_ID || c.R2_ACCESS_KEY_ID,

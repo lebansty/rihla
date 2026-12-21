@@ -38,7 +38,7 @@ export default async function DriverTrip({ params }: { params: Promise<{ id: str
             {shortPlace(load.pickupAddress)} → {shortPlace(load.dropAddress)}
           </h1>
           <p className="text-sm text-slate-500">
-            {load.goodsType} · {load.weightTonnes} t · {formatMoney(load.priceMinor, load.currency)} · {load.agency.name}
+            {load.goodsType} · {load.weightTonnes} t · {formatMoney(trip.priceMinor, load.currency)} · {load.agency.name}
           </p>
         </div>
         <TripStatusChip status={trip.status} className="shrink-0 px-3 py-1 text-sm" />

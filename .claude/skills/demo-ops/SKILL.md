@@ -26,7 +26,7 @@ description: Run and reset the Rihla investor demo locally or in production — 
 1. Investor dashboard. 2. The agency posts Mumbai→Pune ₹28,000 with Pay Later 30 days (key facts + OTP).
 3. The driver accepts → credit drops, the loan is approved. 4. Pickup OTP → no payment yet ("Pending").
 5. Simulate trip → the marker moves live with an ETA. 6. Delivery OTP + POD photo. 7. The agency confirms → the
-driver is paid 100% (`DFP-UTR-…`). 8. The agency repays → credit is restored. 9. Admin: approve the pending driver,
+partner disburses to Rihla (`DFP-DSB-…`) and Rihla pays the driver 100% (`RIH-UTR-…`). 8. The agency repays → credit is restored. 9. Admin: approve the pending driver,
 fleet map, payments ledger.
 
 ## Storage

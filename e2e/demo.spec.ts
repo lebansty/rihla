@@ -2,7 +2,8 @@
  * The 5-minute investor demo script (README §Demo script), end to end:
  * investor view → agency posts a Pay Later load → driver accepts → loan approved, credit drops →
  * pickup OTP + photo (nothing paid yet) → simulated GPS replay → delivery OTP + POD → agency confirms →
- * driver paid 100% → agency repays → admin verification, live map and payments ledger.
+ * finance partner disburses to Rihla → Rihla pays the driver 100% → agency repays → admin verification, live map
+ * and payments ledger. Then: Direct load + driver bidding, Tabby (mock checkout) and a vehicle change request.
  */
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import path from "path";
@@ -15,10 +16,10 @@ fs.writeFileSync(PHOTO, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 
 const money = (s: string | null) => Number((s ?? "").replace(/[^\d.]/g, ""));
 
-async function demoLogin(page: Page, who: "agency" | "driver" | "admin" | "lender") {
+async function demoLogin(page: Page, who: "agency" | "driver" | "admin" | "lender" | "agency-uae" | "driver-uae") {
   await page.goto("/login");
   await page.getByTestId(`demo-login-${who}`).click();
-  await page.waitForURL(new RegExp(`/${who}`));
+  await page.waitForURL(new RegExp(`/${who.replace("-uae", "")}`));
 }
 
 test.describe.configure({ mode: "serial" });
@@ -53,7 +54,7 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   await expect(agency.getByTestId("route-summary")).toContainText("km", { timeout: 30_000 });
   await agency.getByLabel("Goods type").fill("FMCG cartons (demo)");
   await agency.getByLabel("Weight (tonnes)").fill("9");
-  await agency.getByLabel("Truck type").selectOption("FT32_MULTI_AXLE");
+  await agency.getByLabel("Vehicle needed").selectOption("T10_OPEN");
   await agency.getByLabel(/Price offered/).fill("28000");
   await agency.getByTestId("method-paylater").click();
   await agency.getByRole("button", { name: "30 days" }).click();
@@ -105,7 +106,7 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   const earning = driver.locator(`[data-trip-id="${tripId}"]`).getByTestId("earning-payment");
   await expect(earning).toContainText("Pending");
   await expect(earning).toContainText("₹28,000");
-  await expect(earning).not.toContainText(/DFP-UTR/);
+  await expect(earning).not.toContainText(/RIH-UTR/);
   await driver.bringToFront();
   await driver.goto(`/driver/trips/${tripId}`);
 
@@ -121,7 +122,8 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   await expect.poll(async () => agency.getByTestId("track-eta").textContent(), { timeout: 30_000 }).not.toBe(eta1);
   const deliveryOtp = (await agency.getByTestId("delivery-otp").textContent())!.trim();
 
-  // 7. Driver: arrived at drop → POD photo → delivery OTP; agency confirms; driver paid 100%
+  // 7. Driver: arrived at drop → POD photo → delivery OTP; agency confirms; the partner disburses the freight to
+  //    Rihla and Rihla pays the driver 100%
   await driver.bringToFront();
   await driver.getByTestId("arrived-drop").click();
   await driver.getByTestId("pod-photo-input").setInputFiles(PHOTO);
@@ -138,7 +140,7 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   await expect(agency.getByTestId("payment-card")).toContainText(/Driver payment \(100%\) · ₹28,000[\s\S]*Paid/, { timeout: 30_000 });
   await driver.bringToFront();
   await driver.goto("/driver/earnings");
-  await expect(driver.locator(`[data-trip-id="${tripId}"]`).getByTestId("earning-payment")).toContainText(/₹28,000[\s\S]*DFP-UTR-\d{6}/, { timeout: 30_000 });
+  await expect(driver.locator(`[data-trip-id="${tripId}"]`).getByTestId("earning-payment")).toContainText(/₹28,000[\s\S]*Paid by Rihla[\s\S]*RIH-UTR-\d{6}/, { timeout: 30_000 });
 
   // 8. Agency repays (simulated) → Repaid, credit restored
   await agency.bringToFront();
@@ -168,10 +170,130 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   await admin.goto(`/admin/trips/${tripId}`);
   await expect(admin.getByText("Ledger entries")).toBeVisible();
   await expect(admin.locator("main")).toContainText("PARTNER_SETTLEMENT");
+  await expect(admin.locator("main")).toContainText("RIHLA_FUNDS_HELD");
+  await expect(admin.locator("main")).toContainText(/DFP-DSB-\d{6}/);
   await admin.goto("/admin/payments");
   await expect(admin.locator("main")).toContainText(/DFP-RPY-\d{6}/);
+  await expect(admin.getByTestId("collections-table")).toContainText("Received by Rihla");
 
   await Promise.all([agencyCtx.close(), driverCtx.close(), adminCtx.close()]);
+});
+
+const LOAD = (vehicleType: string, price: number, paymentMethod: string, extra: Record<string, unknown> = {}) => ({
+  pickup: { address: "Bhiwandi Logistics Park, Mumbai, Maharashtra", lat: 19.2967, lng: 73.0631 },
+  drop: { address: "Chakan Industrial Area, Pune, Maharashtra", lat: 18.7603, lng: 73.8636 },
+  pickupWindowStart: new Date(Date.now() + 86_400_000).toISOString(),
+  pickupWindowEnd: new Date(Date.now() + 90_000_000).toISOString(),
+  goodsType: "E2E cartons",
+  weightTonnes: 6,
+  vehicleType,
+  price,
+  paymentMethod,
+  ...extra,
+});
+
+test("Direct load: agency pays Rihla, driver bids lower, agency awards, difference refunded", async ({ browser }) => {
+  const agencyCtx = await browser.newContext();
+  const agency = await agencyCtx.newPage();
+  await demoLogin(agency, "agency");
+  const posted = await agency.request.post("/api/loads", { data: LOAD("T10_OPEN", 20000, "DIRECT") });
+  expect(posted.ok(), await posted.text()).toBeTruthy();
+  const { loadId } = (await posted.json()) as { loadId: string };
+  await agency.goto(`/agency/loads/${loadId}`);
+  await expect(agency.getByTestId("collections")).toContainText(/Agency payment · ₹20,000[\s\S]*Received by Rihla/);
+
+  const driverCtx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+  const driver = await driverCtx.newPage();
+  await demoLogin(driver, "driver");
+  await driver.goto("/driver/loads");
+  const card = driver.locator(`[data-testid=load-card][data-load-id="${loadId}"]`);
+  await card.getByTestId("place-bid").click();
+  await card.getByTestId("bid-amount-input").fill("18000");
+  await card.getByTestId("submit-bid").click();
+  await expect(card.getByTestId("my-bid")).toContainText("₹18,000");
+
+  await agency.reload();
+  const bid = agency.getByTestId("bid-row").filter({ hasText: "Arjun Rao" });
+  await expect(bid).toContainText("₹18,000");
+  await expect(bid).toContainText("−₹2,000");
+  await bid.getByTestId("award-bid").click();
+  await expect(agency.getByTestId("assigned-driver")).toContainText("Arjun Rao", { timeout: 15_000 });
+  await expect(agency.getByTestId("trip-price")).toHaveText("₹18,000");
+  await expect(agency.getByTestId("collections")).toContainText("₹2,000 refunded");
+
+  // Cancel before pickup: the rest is refunded too, and the driver is free again for the next tests.
+  await agency.getByRole("button", { name: "Cancel load" }).click();
+  await agency.getByLabel("reason").fill("E2E clean-up");
+  await agency.getByRole("button", { name: "Cancel load" }).last().click();
+  await expect(agency.getByTestId("collections")).toContainText("Refunded", { timeout: 15_000 });
+  await Promise.all([agencyCtx.close(), driverCtx.close()]);
+});
+
+test("Tabby (mock checkout): decline, retry, approve, then capture when the driver accepts", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const agency = await ctx.newPage();
+  await demoLogin(agency, "agency-uae");
+  await agency.goto("/agency/post");
+  await agency.getByTestId("lane-dubai").click();
+  await expect(agency.getByTestId("route-summary")).toContainText("km", { timeout: 30_000 });
+  await agency.getByLabel("Goods type").fill("Retail stock (e2e)");
+  await agency.getByLabel("Weight (tonnes)").fill("12");
+  await agency.getByLabel("Vehicle needed").selectOption("FT40_CONTAINER_TRAILER");
+  await agency.getByLabel(/Price offered/).fill("1500");
+  await agency.getByTestId("method-tabby").click();
+  await agency.getByLabel(/Your email/).fill("otp.success@tabby.ai");
+  await agency.getByTestId("submit-load").click();
+
+  await agency.waitForURL(/\/mock-bnpl\//);
+  await expect(agency.getByText("Mock BNPL checkout — test only, not Tabby")).toBeVisible();
+  await expect(agency.getByTestId("mock-amount")).toContainText("1,500");
+  await agency.getByTestId("mock-reject").click();
+  await agency.waitForURL(/\/agency\/loads\/[a-z0-9]+\?tabby=failure/);
+  const loadId = new URL(agency.url()).pathname.split("/").pop()!;
+  await expect(agency.getByTestId("awaiting-tabby")).toBeVisible();
+
+  await agency.getByTestId("tabby-retry").click();
+  await agency.waitForURL(/\/mock-bnpl\//);
+  await agency.getByTestId("mock-approve").click();
+  await agency.waitForURL(/tabby=authorized/);
+  await expect(agency.getByText("Tabby approved the payment")).toBeVisible();
+  await expect(agency.getByTestId("collections")).toContainText("Authorized");
+
+  const driverCtx = await browser.newContext();
+  const driver = await driverCtx.newPage();
+  await demoLogin(driver, "driver-uae");
+  const accepted = await driver.request.post(`/api/loads/${loadId}/accept`);
+  expect(accepted.ok(), await accepted.text()).toBeTruthy();
+  await agency.reload();
+  await expect(agency.getByTestId("collections")).toContainText(/Tabby[\s\S]*Received by Rihla/, { timeout: 15_000 });
+  await Promise.all([ctx.close(), driverCtx.close()]);
+});
+
+test("driver vehicle change needs a new RC document and admin approval", async ({ browser }) => {
+  const driverCtx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+  const driver = await driverCtx.newPage();
+  await demoLogin(driver, "driver");
+  await driver.goto("/driver/profile");
+  await expect(driver.getByTestId("vehicle-card")).toContainText("10 ton");
+  await driver.getByRole("button", { name: "Request a vehicle change" }).click();
+  await driver.getByLabel("New vehicle type").selectOption("T10_COVERED");
+  await driver.getByLabel("New vehicle number").fill("MH12 ZZ 9999");
+  await driver.getByTestId("vehicle-change-rc-input").setInputFiles(PHOTO);
+  await driver.getByRole("button", { name: "Send to Rihla" }).click();
+  await expect(driver.getByTestId("vehicle-change-status")).toContainText("Waiting for Rihla");
+
+  const adminCtx = await browser.newContext();
+  const admin = await adminCtx.newPage();
+  await demoLogin(admin, "admin");
+  const req = admin.getByTestId("vehicle-change-request").filter({ hasText: "Arjun Rao" });
+  await expect(req).toContainText("MH12ZZ9999");
+  await req.getByTestId("approve-vehicle-change").click();
+  await expect(admin.getByTestId("vehicle-change-request").filter({ hasText: "Arjun Rao" })).toHaveCount(0);
+
+  await driver.reload();
+  await expect(driver.getByTestId("vehicle-card")).toContainText("MH12ZZ9999");
+  await expect(driver.getByTestId("vehicle-change-status")).toContainText("Approved");
+  await Promise.all([driverCtx.close(), adminCtx.close()]);
 });
 
 test("server enforces authorization", async ({ request, playwright }) => {

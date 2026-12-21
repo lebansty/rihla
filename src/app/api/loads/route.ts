@@ -4,6 +4,9 @@ import { postLoad } from "@/modules/marketplace/service";
 
 export const POST = route(async (req) => {
   const actor = await requireActor(["AGENCY"]);
-  const { load } = await postLoad(actor, await req.json());
-  return ok({ loadId: load.id, redirect: `/agency/loads/${load.id}` }, 201);
+  const res = await postLoad(actor, await req.json());
+  return ok(
+    { loadId: res.loadId, redirect: res.redirect ?? `/agency/loads/${res.loadId}`, tabbyRejection: res.tabbyRejection },
+    201,
+  );
 });

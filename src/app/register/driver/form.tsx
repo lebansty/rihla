@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert, Field, Input } from "@/components/ui/primitives";
 import { FileUpload, PhoneInput, phoneValue } from "@/components/forms";
+import { VehicleTypeSelect } from "@/components/vehicle-type-select";
 import { driverRegistrationSchema } from "@/modules/identity/schemas";
 import { OtpStep, useRegistration } from "../register-shell";
 
@@ -10,7 +11,7 @@ const FILE_LABELS = { rcDoc: "RC document", licenceDoc: "Driving licence documen
 
 export function DriverForm({ demo }: { demo: boolean }) {
   const r = useRegistration({ schema: driverRegistrationSchema, endpoint: "/api/register/driver" });
-  const [v, setV] = useState({ name: "", companyName: "", rcNumber: "", licenceNumber: "" });
+  const [v, setV] = useState({ name: "", companyName: "", vehicleType: "", vehicleNumber: "", licenceNumber: "" });
   const [phone, setPhone] = useState({ dial: "+91", local: "" });
   const [files, setFiles] = useState<{ rcDoc: File | null; licenceDoc: File | null }>({ rcDoc: null, licenceDoc: null });
   const fields = () => ({ ...v, companyName: v.companyName.trim() || undefined, phone: phoneValue(phone) });
@@ -34,8 +35,11 @@ export function DriverForm({ demo }: { demo: boolean }) {
       <Field label="Company name" htmlFor="company" hint="Leave empty if you own and drive your truck" error={r.errors.companyName}>
         <Input id="company" value={v.companyName} onChange={(e) => setV({ ...v, companyName: e.target.value })} maxLength={120} />
       </Field>
-      <Field label="RC number (vehicle registration)" htmlFor="rc" required hint="e.g. MH12AB1234" error={r.errors.rcNumber}>
-        <Input id="rc" value={v.rcNumber} onChange={(e) => setV({ ...v, rcNumber: e.target.value.toUpperCase() })} maxLength={20} autoCapitalize="characters" />
+      <Field label="Vehicle type" htmlFor="vehicleType" required hint="You can change it later only through a request to Rihla" error={r.errors.vehicleType}>
+        <VehicleTypeSelect id="vehicleType" value={v.vehicleType} onChange={(x) => setV({ ...v, vehicleType: x })} />
+      </Field>
+      <Field label="Vehicle number" htmlFor="rc" required hint="As on the registration (RC), e.g. MH12AB1234 or DXB12345" error={r.errors.vehicleNumber}>
+        <Input id="rc" value={v.vehicleNumber} onChange={(e) => setV({ ...v, vehicleNumber: e.target.value.toUpperCase() })} maxLength={20} autoCapitalize="characters" />
       </Field>
       <Field label="Licence number" htmlFor="lic" required error={r.errors.licenceNumber}>
         <Input id="lic" value={v.licenceNumber} onChange={(e) => setV({ ...v, licenceNumber: e.target.value.toUpperCase() })} maxLength={24} autoCapitalize="characters" />

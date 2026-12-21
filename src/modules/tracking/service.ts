@@ -170,7 +170,7 @@ export async function activeFleet() {
         loadId: t.loadId,
         status: t.status,
         driver: t.driver?.name ?? "—",
-        rc: t.driver?.rcNumber ?? "",
+        rc: t.driver?.vehicleNumber ?? "",
         agency: t.load.agency.name,
         from: t.load.pickupAddress.split(",")[0],
         to: t.load.dropAddress.split(",")[0],

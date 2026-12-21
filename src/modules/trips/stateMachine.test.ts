@@ -11,7 +11,7 @@ describe("trip state machine", () => {
 
   it("allows cancellation only before IN_TRANSIT", () => {
     for (const s of ALL) {
-      const expected = ["POSTED", "ACCEPTED", "AT_PICKUP"].includes(s);
+      const expected = ["AWAITING_PAYMENT", "POSTED", "ACCEPTED", "AT_PICKUP"].includes(s);
       expect(canTransitionTrip(s, "CANCELLED"), s).toBe(expected);
     }
   });
@@ -20,6 +20,11 @@ describe("trip state machine", () => {
     for (const s of ALL) expect(canTransitionTrip(s, "DISPUTED"), s).toBe(s === "DELIVERED");
     expect(canTransitionTrip("DISPUTED", "POD_VERIFIED")).toBe(true);
     expect(canTransitionTrip("DISPUTED", "CLOSED")).toBe(false);
+  });
+
+  it("only lets a load awaiting Tabby payment be posted or cancelled", () => {
+    for (const s of ALL) expect(canTransitionTrip("AWAITING_PAYMENT", s), s).toBe(s === "POSTED" || s === "CANCELLED");
+    for (const s of ALL) if (s !== "AWAITING_PAYMENT") expect(canTransitionTrip(s, "AWAITING_PAYMENT"), s).toBe(false);
   });
 
   it("rejects skipping steps and going backwards", () => {

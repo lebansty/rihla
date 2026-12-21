@@ -43,17 +43,55 @@ enum DocKind {
   POD
 }
 
-enum TruckType {
-  FT14
-  FT17
-  FT19
+/// Vehicle catalogue (labels and capacities live in src/modules/fleet/vehicleTypes.ts).
+enum VehicleType {
+  T1_OPEN
+  T1_COVERED
+  T3_OPEN
+  T3_COVERED
+  T3_CHILLER
+  T3_REEFER
+  T3_BOOM
+  T3_BREAKDOWN
+  T5_OPEN
+  T5_COVERED
+  T5_CHILLER
+  T5_REEFER
+  T5_BOOM
+  T5_BREAKDOWN
+  T7_OPEN
+  T7_COVERED
+  T7_CHILLER
+  T7_REEFER
+  T7_BOOM
+  T7_BREAKDOWN
+  T10_OPEN
+  T10_COVERED
+  T10_CHILLER
+  T10_REEFER
   FT20_CONTAINER
-  FT32_SINGLE_AXLE
-  FT32_MULTI_AXLE
-  TRAILER
+  FT20_COVERED
+  FT20_CHILLER
+  FT20_REEFER
+  FT40_CONTAINER_TRAILER
+  FT40_FLATBED
+  FT40_SIDE_CURTAIN
+  FT40_TRAILER_CRANE
+  FORKLIFT_3T
+  FORKLIFT_5T
+  FORKLIFT_7T
+  CRANE_100T
+  CRANE_200T
+}
+
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum TripStatus {
+  AWAITING_PAYMENT // Tabby checkout not completed yet; hidden from drivers
   POSTED
   ACCEPTED
   AT_PICKUP
@@ -69,12 +107,44 @@ enum TripStatus {
 enum PaymentMethod {
   PAY_LATER
   DIRECT
+  TABBY
+}
+
+/// Money arriving into Rihla's account.
+enum CollectionSource {
+  AGENCY_DIRECT   // agency prepays Rihla when posting (or tops up for a higher bid)
+  FINANCE_PARTNER // Pay Later: the partner disburses the freight to Rihla at delivery
+  TABBY           // Tabby BNPL checkout; Tabby settles to Rihla on capture
+}
+
+enum CollectionStatus {
+  CREATED    // checkout started / disbursement requested
+  PROCESSING // sent to the provider, waiting for funds
+  AUTHORIZED // Tabby approved, not captured yet
+  RECEIVED   // money is in Rihla's account
+  REFUNDED   // fully refunded to the payer
+  CANCELLED  // authorization closed / checkout abandoned
+  FAILED     // rejected by the provider
+}
+
+enum CollectionPurpose {
+  POSTING // pays for the load at the posted price
+  AWARD   // extra / new payment needed to award a bid above the posted price
+  DISBURSEMENT
+}
+
+enum BidStatus {
+  ACTIVE
+  WITHDRAWN
+  AWARD_PENDING_PAYMENT
+  AWARDED
+  LOST
 }
 
 enum DrawdownStatus {
   REQUESTED
   APPROVED
-  DRIVER_PAID // the finance partner has paid the driver 100% (after delivery was confirmed)
+  DRIVER_PAID // "Disbursed": the finance partner paid the freight to Rihla after delivery was confirmed
   DUE
   REPAID
   OVERDUE
@@ -126,6 +196,7 @@ model User {
   phone       String   @unique
   name        String
   role        Role
+  email       String?
   language    String   @default("en")
   timezone    String   @default("Asia/Kolkata")
   countryCode String
@@ -154,9 +225,10 @@ model Driver {
   userId             String             @unique
   name               String
   companyName        String?
-  rcNumber           String
+  /// Vehicle registration (plate) number, e.g. MH12AB1234 or DXBA12345. DB column was "rcNumber".
+  vehicleNumber      String
   licenceNumber      String
-  truckType          TruckType?
+  vehicleType        VehicleType?
   capacityTonnes     Float?
   available          Boolean            @default(true)
   verificationStatus VerificationStatus @default(PENDING)
@@ -169,6 +241,8 @@ model Driver {
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   trips Trip[]
   payouts PayoutInstruction[]
+  bids  Bid[]
+  vehicleChangeRequests VehicleChangeRequest[]
 
   @@index([verificationStatus])
   @@index([companyName])
@@ -205,7 +279,8 @@ model Load {
   pickupWindowEnd   DateTime
   goodsType         String
   weightTonnes      Float
-  truckType         TruckType
+  vehicleType       VehicleType
+  /// Price the agency posted. The agreed price is Trip.priceMinor (differs when a bid is awarded).
   priceMinor        Int
   currency          String
   paymentMethod     PaymentMethod
@@ -218,8 +293,10 @@ model Load {
   countryCode       String
   createdAt         DateTime      @default(now())
 
-  agency Organization @relation(fields: [agencyOrgId], references: [id], onDelete: Cascade)
-  trip   Trip?
+  agency      Organization @relation(fields: [agencyOrgId], references: [id], onDelete: Cascade)
+  trip        Trip?
+  bids        Bid[]
+  collections Collection[]
 
   @@index([agencyOrgId])
 }
@@ -229,6 +306,8 @@ model Trip {
   loadId         String     @unique
   driverId       String?
   status         TripStatus @default(POSTED)
+  /// Agreed freight price: the posted price on instant accept, the bid amount when a bid is awarded.
+  priceMinor     Int
   pickupOtp      String
   deliveryOtp    String
   acceptedAt     DateTime?
@@ -251,6 +330,7 @@ model Trip {
   pings    LocationPing[]
   drawdown Drawdown?
   payouts  PayoutInstruction[]
+  collections Collection[]
 
   @@index([status])
   @@index([driverId])
@@ -371,7 +451,7 @@ model Repayment {
 }
 
 /// Append-only double-entry ledger. Each `txnId` groups entries whose debits equal credits.
-/// Rihla never holds funds: this ledger mirrors instructions executed by the finance partner.
+/// Simulated: Rihla collects freight (agency prepayment, Tabby, finance-partner disbursement) and pays drivers.
 model LedgerEntry {
   id          String   @id @default(cuid())
   txnId       String
@@ -413,4 +493,74 @@ model AuditLog {
   createdAt   DateTime @default(now())
 
   @@index([entityType, entityId])
+}
+
+/// A driver's change of vehicle type / number, approved by Rihla operations.
+model VehicleChangeRequest {
+  id            String              @id @default(cuid())
+  driverId      String
+  vehicleType   VehicleType
+  vehicleNumber String
+  documentId    String
+  status        ChangeRequestStatus @default(PENDING)
+  reason        String?
+  decidedAt     DateTime?
+  decidedById   String?
+  createdAt     DateTime            @default(now())
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([driverId])
+}
+
+/// Money into Rihla. Net held = receivedMinor - refundedMinor.
+model Collection {
+  id             String            @id @default(cuid())
+  loadId         String
+  tripId         String?
+  bidId          String?
+  source         CollectionSource
+  purpose        CollectionPurpose
+  status         CollectionStatus  @default(CREATED)
+  amountMinor    Int
+  receivedMinor  Int               @default(0)
+  refundedMinor  Int               @default(0)
+  currency       String
+  idempotencyKey String            @unique
+  providerRef    String?
+  providerStatus String?
+  checkoutUrl    String?
+  failureReason  String?
+  autoProcessAt  DateTime?
+  authorizedAt   DateTime?
+  receivedAt     DateTime?
+  countryCode    String
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  load Load  @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  trip Trip? @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([loadId])
+  @@index([status])
+  @@index([providerRef])
+}
+
+model Bid {
+  id          String    @id @default(cuid())
+  loadId      String
+  driverId    String
+  amountMinor Int
+  currency    String
+  note        String?
+  status      BidStatus @default(ACTIVE)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  load   Load   @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([loadId, status])
+  @@index([driverId])
 }

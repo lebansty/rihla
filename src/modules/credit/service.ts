@@ -1,5 +1,5 @@
 import "server-only";
-import type { CreditLine, Drawdown, DrawdownStatus, PayoutStage } from "@prisma/client";
+import type { CreditLine, Drawdown, DrawdownStatus } from "@prisma/client";
 import { db, type Db } from "@/lib/db";
 import { config, feeTable } from "@/lib/config";
 import { writeAudit } from "@/lib/audit";
@@ -136,7 +136,7 @@ export async function rejectDrawdown(drawdownId: string, actorUserId: string | n
     const dd = await tx.drawdown.findUnique({ where: { id: drawdownId } });
     if (!dd) throw notFound("Loan request not found");
     await moveDrawdown(tx, dd, "REJECTED", actorUserId, { rejectReason: reason, autoProcessAt: null });
-    await logTripEvent(tx, dd.tripId, "FINANCE_REJECTED", `Finance partner declined: ${reason}. The agency must pay the driver directly.`, actorUserId);
+    await logTripEvent(tx, dd.tripId, "FINANCE_REJECTED", `Finance partner declined: ${reason}. The agency must pay the freight another way.`, actorUserId);
   });
 }
 
@@ -145,7 +145,7 @@ export async function cancelDrawdownForTrip(tx: Db, tripId: string, actorUserId:
   const dd = await tx.drawdown.findUnique({ where: { tripId }, include: { creditLine: true } });
   if (!dd || dd.status === "CANCELLED" || dd.status === "REJECTED") return;
   if (dd.status !== "REQUESTED" && dd.status !== "APPROVED") {
-    throw badRequest("The driver has already been paid; this trip can no longer be cancelled. Raise a dispute instead.");
+    throw badRequest("The freight has already been disbursed; this trip can no longer be cancelled. Raise a dispute instead.");
   }
   const wasApproved = dd.status === "APPROVED";
   await moveDrawdown(tx, dd, "CANCELLED", actorUserId, { autoProcessAt: null });
@@ -176,11 +176,10 @@ export async function setDueDateOnDelivery(tx: Db, tripId: string, deliveredAt: 
   await tx.drawdown.update({ where: { id: dd.id }, data: { dueDate: addDays(deliveredAt, dd.tenorDays) } });
 }
 
-/** Called by the payments module when the finance partner has paid the driver in full. */
-export async function onPayoutPaid(tx: Db, drawdownId: string, stage: PayoutStage, actorUserId: string | null): Promise<void> {
-  const dd = await tx.drawdown.findUnique({ where: { id: drawdownId } });
-  if (!dd) return;
-  if (stage === "FULL" && dd.status === "APPROVED") await moveDrawdown(tx, dd, "DRIVER_PAID", actorUserId);
+/** Called by the payments module when the finance partner has disbursed the freight to Rihla (loan "Disbursed"). */
+export async function onDisbursed(tx: Db, tripId: string, actorUserId: string | null): Promise<void> {
+  const dd = await tx.drawdown.findUnique({ where: { tripId } });
+  if (dd?.status === "APPROVED") await moveDrawdown(tx, dd, "DRIVER_PAID", actorUserId);
 }
 
 const DUE_SOON_DAYS = 7;
@@ -202,7 +201,7 @@ export async function repay(actor: Actor, drawdownId: string): Promise<Drawdown>
     if (actor.role !== "ADMIN" && dd.creditLine.orgId !== actor.orgId) throw forbidden();
     if (dd.status === "REPAID") return dd;
     if (!["DRIVER_PAID", "DUE", "OVERDUE"].includes(dd.status)) {
-      throw badRequest("This loan can be repaid once the driver has been paid in full.");
+      throw badRequest("This loan can be repaid once the freight has been disbursed (after delivery).");
     }
     const orgId = dd.creditLine.orgId;
     if (dd.status === "DRIVER_PAID") dd = { ...(await moveDrawdown(tx, dd, "DUE", actor.userId)), creditLine: dd.creditLine };

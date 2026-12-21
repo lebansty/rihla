@@ -25,7 +25,7 @@ export function StatusStepper({ status }: { status: string }) {
   );
 }
 
-const MONEY_EVENTS = ["FINANCE_REQUESTED", "FINANCE_APPROVED", "FINANCE_REJECTED", "PAYOUT_INSTRUCTED", "DRIVER_PAID", "LOAN_REPAID"];
+const MONEY_EVENTS = ["FINANCE_REQUESTED", "FINANCE_APPROVED", "FINANCE_REJECTED", "DISBURSEMENT_REQUESTED", "FUNDS_RECEIVED", "REFUNDED", "TABBY_AUTHORIZED", "TABBY_REJECTED", "TABBY_CLOSED", "TOP_UP_PAID", "PAYOUT_INSTRUCTED", "DRIVER_PAID", "LOAN_REPAID"];
 
 export function EventTimeline({ events, timezone }: { events: TripEvent[]; timezone: string }) {
   return (

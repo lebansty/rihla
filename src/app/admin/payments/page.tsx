@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { requirePageActor } from "@/lib/auth/actor";
 import { paymentsOverview } from "@/modules/admin/service";
+import { listCollections } from "@/modules/payments/collections";
 import { PageHeader } from "@/components/shell";
 import { Card, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
-import { LoanStatusChip, PayoutStatusChip, SimulatedBadge } from "@/components/status";
+import { COLLECTION_SOURCE_LABEL, CollectionStatusChip, LoanStatusChip, PayoutStatusChip, SimulatedBadge } from "@/components/status";
 import { AutoRefresh } from "@/components/states";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime, shortId } from "@/lib/format";
@@ -13,16 +14,55 @@ export const metadata = { title: "Payments" };
 
 export default async function PaymentsPage() {
   const actor = await requirePageActor(["ADMIN"]);
-  const { payouts, drawdowns, repayments, ledger } = await paymentsOverview();
+  const [{ payouts, drawdowns, repayments, ledger }, collections] = await Promise.all([paymentsOverview(), listCollections({ take: 100 })]);
   const tz = actor.timezone;
   return (
     <div className="space-y-6">
       <AutoRefresh ms={6000} />
-      <PageHeader title="Payments" subtitle="Payment instructions sent to the finance partner, loans, repayments and the double-entry ledger. Rihla never holds funds." actions={<SimulatedBadge />} />
+      <PageHeader title="Payments" subtitle="Money received by Rihla, driver payouts, loans, repayments and the double-entry ledger." actions={<SimulatedBadge />} />
+
+      <Card data-testid="collections-table">
+        <CardHeader>
+          <CardTitle>Money received by Rihla</CardTitle>
+        </CardHeader>
+        <Table>
+          <thead>
+            <tr>
+              <Th>Created</Th>
+              <Th>Load</Th>
+              <Th>Source</Th>
+              <Th>Agency</Th>
+              <Th className="text-end">Amount</Th>
+              <Th className="text-end">Refunded</Th>
+              <Th>Reference</Th>
+              <Th>Status</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {collections.map((c) => (
+              <tr key={c.id}>
+                <Td className="whitespace-nowrap text-xs">{formatDateTime(c.createdAt, tz)}</Td>
+                <Td>{c.tripId ? <Link href={`/admin/trips/${c.tripId}`} className="font-mono text-brand-700">#{shortId(c.tripId)}</Link> : <span className="font-mono text-xs">{shortId(c.loadId)}</span>}</Td>
+                <Td>
+                  {COLLECTION_SOURCE_LABEL[c.source]}
+                  {c.purpose === "AWARD" && <span className="text-xs text-slate-500"> · higher bid</span>}
+                </Td>
+                <Td>{c.load.agency.name}</Td>
+                <Td className="text-end tabular-nums">{formatMoney(c.amountMinor, c.currency)}</Td>
+                <Td className="text-end tabular-nums">{c.refundedMinor ? formatMoney(c.refundedMinor, c.currency) : "—"}</Td>
+                <Td className="font-mono text-xs">{c.providerRef ?? "—"}</Td>
+                <Td>
+                  <CollectionStatusChip status={c.status} />
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Driver payouts (100% after delivery)</CardTitle>
+          <CardTitle>Driver payouts by Rihla (100% after delivery)</CardTitle>
         </CardHeader>
         <Table>
           <thead>
@@ -33,7 +73,7 @@ export default async function PaymentsPage() {
               <Th>Driver</Th>
               <Th className="text-end">Amount</Th>
               <Th>Idempotency key</Th>
-              <Th>Lender ref</Th>
+              <Th>Bank ref</Th>
               <Th>Status</Th>
             </tr>
           </thead>

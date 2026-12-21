@@ -1,4 +1,5 @@
 export type TripStatus =
+  | "AWAITING_PAYMENT"
   | "POSTED"
   | "ACCEPTED"
   | "AT_PICKUP"
@@ -12,6 +13,8 @@ export type TripStatus =
 
 /** Allowed load/trip transitions. Anything not listed is rejected by the server. */
 export const TRIP_TRANSITIONS: Record<TripStatus, readonly TripStatus[]> = {
+  // Tabby checkout not completed: the load is hidden from drivers until the payment is authorized.
+  AWAITING_PAYMENT: ["POSTED", "CANCELLED"],
   POSTED: ["ACCEPTED", "CANCELLED"],
   ACCEPTED: ["AT_PICKUP", "CANCELLED"],
   AT_PICKUP: ["IN_TRANSIT", "CANCELLED"],

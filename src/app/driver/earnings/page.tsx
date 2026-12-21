@@ -25,7 +25,7 @@ export default async function Earnings() {
         <SimulatedBadge />
       </div>
       <Card className="bg-navy-900 p-5 text-white">
-        <p className="text-xs uppercase tracking-wide text-navy-100">Paid to you by Demo Finance Partner</p>
+        <p className="text-xs uppercase tracking-wide text-navy-100">Paid to you by Rihla</p>
         <p className="mt-1 text-3xl font-extrabold tabular-nums">{Object.entries(totals).map(([c, v]) => formatMoney(v, c)).join(" + ") || formatMoney(0, "INR")}</p>
         <p className="mt-1 text-sm text-navy-100">{paid.length} payments · {trips.length} trips</p>
       </Card>
@@ -34,7 +34,6 @@ export default async function Earnings() {
       ) : (
         trips.map((trip) => {
           const pay = trip.payouts.find((p) => p.stage === "FULL");
-          const direct = trip.load.paymentMethod === "DIRECT";
           return (
             <Card key={trip.id} className="space-y-3 p-4" data-testid="earning-trip" data-trip-id={trip.id}>
               <div className="flex items-start justify-between gap-2">
@@ -45,25 +44,25 @@ export default async function Earnings() {
                   </span>
                 </Link>
                 <div className="text-end">
-                  <p className="font-bold tabular-nums">{formatMoney(trip.load.priceMinor, trip.load.currency)}</p>
+                  <p className="font-bold tabular-nums">{formatMoney(trip.priceMinor, trip.load.currency)}</p>
                   <TripStatusChip status={trip.status} />
                 </div>
               </div>
-              {direct ? (
-                <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">Paid directly by the agency (outside Rihla)</p>
+              {trip.status === "CANCELLED" ? (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">Cancelled — no payment</p>
               ) : (
                 <div className="rounded-lg bg-navy-50/60 p-3" data-testid="earning-payment">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase text-slate-500">{t("driver.fullPayment")}</p>
                     {pay ? <PayoutStatusChip status={pay.status} /> : <span className="text-xs text-slate-400">Pending</span>}
                   </div>
-                  <p className="mt-1 font-semibold tabular-nums">{formatMoney(pay?.amountMinor ?? trip.load.priceMinor, trip.load.currency)}</p>
+                  <p className="mt-1 font-semibold tabular-nums">{formatMoney(pay?.amountMinor ?? trip.priceMinor, trip.load.currency)}</p>
                   {pay?.status === "PAID" ? (
                     <p className="text-[11px] leading-tight text-slate-500">
                       {t("driver.paidBy")} · <span className="font-mono">{pay.lenderTxnRef}</span> · {formatDateTime(pay.paidAt, actor.timezone)}
                     </p>
                   ) : (
-                    <p className="text-[11px] text-slate-500">100% paid after delivery is confirmed</p>
+                    <p className="text-[11px] text-slate-500">Rihla pays you 100% after delivery is confirmed</p>
                   )}
                 </div>
               )}

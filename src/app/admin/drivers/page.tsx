@@ -1,7 +1,7 @@
 import { Building2, User } from "lucide-react";
 import { requirePageActor } from "@/lib/auth/actor";
 import { driversByCompany } from "@/modules/fleet/service";
-import { truckLabel } from "@/modules/fleet/truckTypes";
+import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { PageHeader } from "@/components/shell";
 import { Card, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import { VerificationChip } from "@/components/status";
@@ -30,10 +30,10 @@ function DriverTable({ drivers }: { drivers: DriverRow[] }) {
           <tr key={d.id}>
             <Td className="font-semibold">{d.name}</Td>
             <Td>{d.user.phone}</Td>
-            <Td className="font-mono text-xs">{d.rcNumber}</Td>
+            <Td className="font-mono text-xs">{d.vehicleNumber}</Td>
             <Td className="font-mono text-xs">{d.licenceNumber}</Td>
             <Td>
-              {truckLabel(d.truckType)}
+              {vehicleLabel(d.vehicleType)}
               {d.capacityTonnes ? ` · ${d.capacityTonnes} t` : ""}
             </Td>
             <Td>{d.available ? "Yes" : "No"}</Td>

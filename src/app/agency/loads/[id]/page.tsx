@@ -4,10 +4,13 @@ import { ArrowLeft, Phone, Truck } from "lucide-react";
 import { requirePageActor } from "@/lib/auth/actor";
 import { AppError } from "@/lib/http";
 import { getTripByLoadForActor, tripDocuments } from "@/modules/trips/service";
-import { truckLabel } from "@/modules/fleet/truckTypes";
+import { listBidsForLoad } from "@/modules/marketplace/bids";
+import { config } from "@/lib/config";
+import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { PageHeader } from "@/components/shell";
 import { Alert, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
-import { LoanStatusChip, PayoutStatusChip, SimulatedBadge, TripStatusChip } from "@/components/status";
+import { COLLECTION_SOURCE_LABEL, CollectionStatusChip, LoanStatusChip, PayoutStatusChip, SimulatedBadge, TripStatusChip } from "@/components/status";
+import { BidList, TabbyRetry } from "./bids";
 import { DocThumb, EventTimeline, OtpDisplay, StatusStepper } from "@/components/trip-parts";
 import { ActionButton, ReasonAction } from "@/components/actions";
 import { AutoRefresh } from "@/components/states";
@@ -20,7 +23,7 @@ import { getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoadDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function LoadDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tabby?: string }> }) {
   const actor = await requirePageActor(["AGENCY"]);
   const t = await getT();
   const { id } = await params;
@@ -32,14 +35,29 @@ export default async function LoadDetail({ params }: { params: Promise<{ id: str
     throw e;
   }
   const docs = await tripDocuments(trip.id);
-  const { load, driver, drawdown, payouts } = trip;
+  const { load, driver, drawdown, payouts, collections } = trip;
+  const tabbyResult = (await searchParams).tabby;
+  const bids = await listBidsForLoad(actor, load.id);
+  const bidRows = bids.map((b) => ({
+    id: b.id,
+    amountMinor: b.amountMinor,
+    currency: b.currency,
+    note: b.note,
+    status: b.status,
+    driverName: b.driver.name,
+    company: b.driver.companyName,
+    vehicle: `${b.driver.vehicleNumber} · ${vehicleLabel(b.driver.vehicleType)}`,
+    completedTrips: b.completedTrips,
+  }));
+  const shownCollections = collections.filter((c) => !(c.source === "TABBY" && (c.status === "CANCELLED" || c.status === "FAILED") && collections.some((x) => x.source === "TABBY" && x.createdAt > c.createdAt)));
   const route: LatLng[] = isLatLngArray(load.routeGeometry) ? load.routeGeometry : [];
   const pickup: LatLng = [load.pickupLat, load.pickupLng];
   const drop: LatLng = [load.dropLat, load.dropLng];
   const tracking = ["ACCEPTED", "AT_PICKUP", "IN_TRANSIT", "AT_DROP", "DELIVERED", "POD_VERIFIED", "CLOSED", "DISPUTED"].includes(trip.status) && trip.status !== "ACCEPTED";
+  const awaitingTabby = trip.status === "AWAITING_PAYMENT";
   const showPickupOtp = ["POSTED", "ACCEPTED", "AT_PICKUP"].includes(trip.status) && !trip.pickupVerifiedAt;
   const showDeliveryOtp = !!trip.pickupVerifiedAt && ["AT_PICKUP", "IN_TRANSIT", "AT_DROP"].includes(trip.status);
-  const cancellable = ["POSTED", "ACCEPTED", "AT_PICKUP"].includes(trip.status) && !trip.pickupVerifiedAt;
+  const cancellable = ["AWAITING_PAYMENT", "POSTED", "ACCEPTED", "AT_PICKUP"].includes(trip.status) && !trip.pickupVerifiedAt;
   const confirmBy = trip.deliveredAt ? new Date(trip.deliveredAt.getTime() + 24 * 3600_000) : null;
 
   return (
@@ -52,7 +70,7 @@ export default async function LoadDetail({ params }: { params: Promise<{ id: str
         title={`${shortPlace(load.pickupAddress)} → ${shortPlace(load.dropAddress)}`}
         subtitle={
           <span>
-            {load.goodsType} · {load.weightTonnes} t · {truckLabel(load.truckType)} · {formatKm(load.distanceMeters)} · ~{formatDuration(load.durationSeconds)} · pickup {formatDateTime(load.pickupWindowStart, actor.timezone)}
+            {load.goodsType} · {load.weightTonnes} t · {vehicleLabel(load.vehicleType)} · {formatKm(load.distanceMeters)} · ~{formatDuration(load.durationSeconds)} · pickup {formatDateTime(load.pickupWindowStart, actor.timezone)}
           </span>
         }
         actions={<TripStatusChip status={trip.status} className="px-3 py-1 text-sm" />}
@@ -61,6 +79,17 @@ export default async function LoadDetail({ params }: { params: Promise<{ id: str
         <StatusStepper status={trip.status} />
       </Card>
 
+      {tabbyResult === "authorized" && <Alert tone="success">Tabby approved the payment. Your load is live for drivers.</Alert>}
+      {tabbyResult && tabbyResult !== "authorized" && awaitingTabby && (
+        <Alert tone="warn">{tabbyResult === "cancel" ? "You left the Tabby checkout before paying." : tabbyResult === "pending" ? "We are still waiting for Tabby to confirm the payment. This page updates by itself." : "Tabby did not approve this payment."} Drivers can&apos;t see the load until it is paid.</Alert>
+      )}
+      {awaitingTabby && (
+        <Card className="border-amber-300 p-4" data-testid="awaiting-tabby">
+          <p className="font-semibold">Waiting for your Tabby payment</p>
+          <p className="mb-3 text-sm text-slate-600">Finish the Tabby checkout to make this load visible to drivers, or cancel it below.</p>
+          <TabbyRetry loadId={load.id} />
+        </Card>
+      )}
       {trip.status === "DISPUTED" && <Alert tone="error">Dispute raised: {trip.disputeReason}. Rihla operations will review the proof of delivery and contact you.</Alert>}
 
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
@@ -106,6 +135,18 @@ export default async function LoadDetail({ params }: { params: Promise<{ id: str
             </Card>
           )}
 
+          {(trip.status === "POSTED" || bidRows.length > 0) && (
+            <Card data-testid="bids-card">
+              <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+                <CardTitle>Bids ({bidRows.filter((b) => b.status === "ACTIVE" || b.status === "AWARD_PENDING_PAYMENT").length} open)</CardTitle>
+                <span className="text-xs text-slate-500">Your price: {formatMoney(load.priceMinor, load.currency)}</span>
+              </CardHeader>
+              <CardContent>
+                <BidList loadId={load.id} bids={bidRows} postedMinor={load.priceMinor} method={load.paymentMethod} open={trip.status === "POSTED"} demo={config().DEMO_MODE} />
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Timeline</CardTitle>
@@ -135,12 +176,12 @@ export default async function LoadDetail({ params }: { params: Promise<{ id: str
                     </a>
                   </p>
                   <p className="flex items-center gap-2">
-                    <Truck className="size-4 text-slate-400" /> {driver.rcNumber} · {truckLabel(driver.truckType)}
+                    <Truck className="size-4 text-slate-400" /> {driver.vehicleNumber} · {vehicleLabel(driver.vehicleType)}
                   </p>
                   <p className="text-xs text-slate-500">{driver.companyName ? `Company: ${driver.companyName}` : "Owner-driver"} · verified by Rihla</p>
                 </div>
               ) : (
-                <p className="text-sm text-slate-500">{trip.status === "CANCELLED" ? "Load cancelled." : "Waiting for a driver to accept. Verified drivers with a matching truck can see this load now."}</p>
+                <p className="text-sm text-slate-500">{trip.status === "CANCELLED" ? "Load cancelled." : awaitingTabby ? "Drivers will see this load once the Tabby payment is approved." : "Waiting for a driver. Verified drivers with a matching vehicle can accept your price or bid."}</p>
               )}
             </CardContent>
           </Card>
@@ -148,17 +189,39 @@ export default async function LoadDetail({ params }: { params: Promise<{ id: str
           <Card data-testid="payment-card">
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle>Payment</CardTitle>
-              {load.paymentMethod === "PAY_LATER" && <SimulatedBadge />}
+              <SimulatedBadge />
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="flex justify-between">
-                <span className="text-slate-500">Trip price</span>
-                <span className="font-semibold tabular-nums">{formatMoney(load.priceMinor, load.currency)}</span>
+                <span className="text-slate-500">{trip.priceMinor !== load.priceMinor ? "Agreed price (bid)" : "Trip price"}</span>
+                <span className="font-semibold tabular-nums" data-testid="trip-price">{formatMoney(trip.priceMinor, load.currency)}</span>
               </div>
+              {trip.priceMinor !== load.priceMinor && (
+                <div className="flex justify-between text-xs">
+                  <span className="text-slate-500">Your posted price</span>
+                  <span className="tabular-nums">{formatMoney(load.priceMinor, load.currency)}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">Method</span>
-                <span className="font-semibold">{load.paymentMethod === "PAY_LATER" ? `Rihla Pay Later · ${load.tenorDays} days` : "Paid directly (outside Rihla)"}</span>
+                <span className="font-semibold">{load.paymentMethod === "PAY_LATER" ? `Rihla Pay Later · ${load.tenorDays} days` : load.paymentMethod === "TABBY" ? "Tabby (pay in 4)" : "Paid to Rihla"}</span>
               </div>
+              {shownCollections.length > 0 && (
+                <div className="space-y-2 border-t border-navy-50 pt-3" data-testid="collections">
+                  <p className="text-xs font-semibold uppercase text-slate-500">Money received by Rihla</p>
+                  {shownCollections.map((c) => (
+                    <div key={c.id} className="flex items-center justify-between gap-2">
+                      <span>
+                        {COLLECTION_SOURCE_LABEL[c.source]}
+                        {c.purpose === "AWARD" ? " (higher bid)" : ""} · {formatMoney(c.amountMinor, c.currency)}
+                        {c.refundedMinor > 0 && <span className="text-xs text-sky-700"> · {formatMoney(c.refundedMinor, c.currency)} refunded</span>}
+                        {c.providerRef && <span className="ms-1 font-mono text-xs text-slate-500">{c.providerRef}</span>}
+                      </span>
+                      <CollectionStatusChip status={c.status} />
+                    </div>
+                  ))}
+                </div>
+              )}
               {drawdown && (
                 <>
                   <div className="flex items-center justify-between">
@@ -181,7 +244,7 @@ export default async function LoadDetail({ params }: { params: Promise<{ id: str
               )}
               {payouts.length > 0 && (
                 <div className="space-y-2 border-t border-navy-50 pt-3">
-                  <p className="text-xs font-semibold uppercase text-slate-500">Paid to driver by Demo Finance Partner</p>
+                  <p className="text-xs font-semibold uppercase text-slate-500">Paid to driver by Rihla</p>
                   {payouts.map((p) => (
                     <div key={p.id} className="flex items-center justify-between gap-2">
                       <span>

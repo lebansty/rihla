@@ -5,17 +5,21 @@ import { db, type Db } from "@/lib/db";
 import { assertBalanced, type LedgerLine } from "./balance";
 
 /**
- * Accounts (memo ledger mirroring the finance partner's books; Rihla never holds funds):
- *  LOAN_RECEIVABLE:<orgId>   what the agency owes the finance partner
- *  DRIVER_PAYABLE:<tripId>   what the finance partner owes the driver for a trip
- *  PARTNER_SETTLEMENT        finance partner cash movements (payouts out, repayments in)
- *  PARTNER_FEE_INCOME        finance fees earned by the finance partner
+ * Accounts (simulated; Rihla collects the freight and pays drivers after delivery):
+ *  LOAN_RECEIVABLE:<orgId>      what the agency owes the finance partner (Pay Later)
+ *  DRIVER_PAYABLE:<tripId>      what is owed to the driver for a trip
+ *  PARTNER_SETTLEMENT           finance partner cash movements (disbursements to Rihla out, repayments in)
+ *  PARTNER_FEE_INCOME           finance fees earned by the finance partner
+ *  RIHLA_FUNDS_HELD             money sitting in Rihla's collection account
+ *  AGENCY_PREPAYMENT:<loadId>   money the agency (directly or via Tabby) paid Rihla for a load, not yet used
  */
 export const Accounts = {
   loanReceivable: (orgId: string) => `LOAN_RECEIVABLE:${orgId}`,
   driverPayable: (tripId: string) => `DRIVER_PAYABLE:${tripId}`,
   settlement: "PARTNER_SETTLEMENT",
   feeIncome: "PARTNER_FEE_INCOME",
+  fundsHeld: "RIHLA_FUNDS_HELD",
+  agencyPrepayment: (loadId: string) => `AGENCY_PREPAYMENT:${loadId}`,
 };
 
 export async function postTransaction(

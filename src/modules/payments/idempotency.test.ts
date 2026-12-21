@@ -1,20 +1,17 @@
 /**
  * Payout idempotency against the real database: repeated / concurrent instructions for the same
- * trip + stage must never create a second payout, and dispatching twice must call the lender once.
+ * trip + stage must never create a second payout, and dispatching twice must call the payout rail once.
  * Needs DATABASE_URL and seeded data (`npm run seed`).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import type { LenderAdapter, PayoutRequest } from "./lender/types";
+import type { PayoutRail, PayoutRequest } from "./rail/types";
 import { createPayoutInstruction, dispatchPayout, payoutKey } from "./service";
 
-class CountingLender implements LenderAdapter {
-  readonly name = "counting test lender";
+class CountingRail implements PayoutRail {
+  readonly name = "counting test rail";
   readonly simulated = true;
   calls: PayoutRequest[] = [];
-  async requestDrawdown() {
-    return { lenderLoanRef: "TEST-LN", status: "PROCESSING" as const };
-  }
   async sendPayoutInstruction(input: PayoutRequest) {
     this.calls.push(input);
     await new Promise((r) => setTimeout(r, 50));
@@ -23,30 +20,27 @@ class CountingLender implements LenderAdapter {
   async getPayoutStatus() {
     return { status: "PROCESSING" as const };
   }
-  async getRepaymentStatus() {
-    return { status: "OPEN" as const };
-  }
 }
 
-const g = globalThis as unknown as { __rihlaLender?: LenderAdapter };
+const g = globalThis as unknown as { __rihlaRail?: PayoutRail };
 let tripId = "";
 let driverId = "";
-const lenderSpy = new CountingLender();
-let previous: LenderAdapter | undefined;
+const lenderSpy = new CountingRail();
+let previous: PayoutRail | undefined;
 
 beforeAll(async () => {
   const trip = await db.trip.findFirst({ where: { status: "ACCEPTED", driverId: { not: null }, payouts: { none: {} } } });
   if (!trip) throw new Error("No ACCEPTED trip without payouts in the DB — run `npm run seed` first");
   tripId = trip.id;
   driverId = trip.driverId!;
-  previous = g.__rihlaLender;
-  g.__rihlaLender = lenderSpy;
+  previous = g.__rihlaRail;
+  g.__rihlaRail = lenderSpy;
 });
 
 afterAll(async () => {
   await db.auditLog.deleteMany({ where: { entityType: "PayoutInstruction", action: "PAYOUT_INSTRUCTION_CREATED", after: { path: ["tripId"], equals: tripId } } });
   await db.payoutInstruction.deleteMany({ where: { tripId } });
-  g.__rihlaLender = previous;
+  g.__rihlaRail = previous;
   await db.$disconnect();
 });
 
@@ -68,7 +62,7 @@ describe("payout idempotency", () => {
     expect(await db.payoutInstruction.count({ where: { tripId, stage: "FULL" } })).toBe(1);
   });
 
-  it("sends the instruction to the lender only once, even if dispatched concurrently", async () => {
+  it("sends the instruction to the payout rail only once, even if dispatched concurrently", async () => {
     const p = await db.payoutInstruction.findUniqueOrThrow({ where: { idempotencyKey: payoutKey(tripId, "FULL") } });
     await Promise.all([dispatchPayout(p.id), dispatchPayout(p.id), dispatchPayout(p.id)]);
     await dispatchPayout(p.id);

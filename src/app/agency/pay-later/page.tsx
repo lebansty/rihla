@@ -27,9 +27,9 @@ export default async function PayLaterPage() {
           <p className="font-semibold text-navy-900">How it works</p>
           <ol className="mt-2 list-decimal space-y-1 ps-5">
             <li>When a driver accepts your Pay Later load, Demo Finance Partner approves a loan for the trip price.</li>
-            <li>The finance partner pays the driver 100% once delivery is confirmed. Nothing is paid at pickup.</li>
+            <li>Once delivery is confirmed, the finance partner pays the freight to Rihla and Rihla pays the driver 100%. Nothing is paid at pickup.</li>
             <li>You repay the finance partner the trip price plus the finance fee by the due date (delivery date + tenor).</li>
-            <li>When you repay, your available credit is restored. Rihla never holds or moves the money.</li>
+            <li>When you repay, your available credit is restored.</li>
           </ol>
         </Card>
       </div>

@@ -1,16 +1,16 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Banknote, Clock, MapPin, Route as RouteIcon, Search, Wallet } from "lucide-react";
+import { Banknote, CalendarClock, Clock, MapPin, Route as RouteIcon, Search, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Alert, Card, CardContent, CardHeader, CardTitle, Field, Input, Label, Select } from "@/components/ui/primitives";
+import { Alert, Card, CardContent, CardHeader, CardTitle, Field, Input, Label } from "@/components/ui/primitives";
 import { OtpInput } from "@/components/forms";
 import { SimulatedBadge } from "@/components/status";
 import { PickerMap } from "@/components/map";
 import { api } from "@/lib/client/api";
 import { formatMoney, toMinor, type Currency } from "@/lib/money";
 import { formatDuration, formatKm, type LatLng } from "@/lib/geo/geo";
-import { TRUCK_TYPES } from "@/modules/fleet/truckTypes";
+import { VehicleTypeSelect } from "@/components/vehicle-type-select";
 import { cn } from "@/lib/utils";
 
 interface Place {
@@ -46,6 +46,15 @@ const LANES: { label: string; pickup: Place; drop: Place; country: string }[] = 
 function localInput(d: Date) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Open the native date/time picker on any click, not only on the small calendar button. */
+function openPicker(e: React.MouseEvent<HTMLInputElement>) {
+  try {
+    e.currentTarget.showPicker?.();
+  } catch {
+    // Some browsers refuse showPicker outside a user gesture; typing still works.
+  }
 }
 
 function PlaceSearch({ label, value, onPick, countryCode, testId }: { label: string; value: Place | null; onPick: (p: Place) => void; countryCode: string; testId: string }) {
@@ -113,7 +122,7 @@ function PlaceSearch({ label, value, onPick, countryCode, testId }: { label: str
   );
 }
 
-export function PostLoadForm({ currency, countryCode, demo, credit }: { currency: string; countryCode: string; demo: boolean; credit: { bookableMinor: number; availableMinor: number; allowedTenors: number[] } | null }) {
+export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { currency: string; countryCode: string; demo: boolean; credit: { bookableMinor: number; availableMinor: number; allowedTenors: number[] } | null; tabby: { enabled: boolean; email: string | null; mock: boolean } }) {
   const router = useRouter();
   const tomorrow = useMemo(() => {
     const d = new Date(Date.now() + 86_400_000);
@@ -129,10 +138,11 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
   const [end, setEnd] = useState(localInput(new Date(tomorrow.getTime() + 3 * 3600_000)));
   const [goodsType, setGoodsType] = useState("");
   const [weight, setWeight] = useState("");
-  const [truckType, setTruckType] = useState("FT32_MULTI_AXLE");
+  const [vehicleType, setVehicleType] = useState("");
   const [price, setPrice] = useState("");
   const canPayLater = !!credit && credit.bookableMinor > 0;
-  const [method, setMethod] = useState<"PAY_LATER" | "DIRECT">(canPayLater ? "PAY_LATER" : "DIRECT");
+  const [method, setMethod] = useState<"PAY_LATER" | "DIRECT" | "TABBY">(canPayLater ? "PAY_LATER" : "DIRECT");
+  const [email, setEmail] = useState(tabby.email ?? "");
   const [tenor, setTenor] = useState<number>(credit?.allowedTenors[0] ?? 30);
   const [facts, setFacts] = useState<KeyFacts | null>(null);
   const [otpSent, setOtpSent] = useState<string | null>(null);
@@ -169,10 +179,11 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
       pickupWindowEnd: new Date(end).toISOString(),
       goodsType,
       weightTonnes: Number(weight),
-      truckType,
+      vehicleType,
       price: Number(price),
       paymentMethod: method,
       tenorDays: method === "PAY_LATER" ? tenor : undefined,
+      buyerEmail: method === "TABBY" ? email.trim() : undefined,
       ...extra,
     };
   }
@@ -181,6 +192,8 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
     if (!pickup || !drop) return "Choose pickup and drop locations";
     if (!goodsType.trim()) return "Describe the goods";
     if (!(Number(weight) > 0)) return "Enter the weight in tonnes";
+    if (!vehicleType) return "Choose the vehicle you need";
+    if (method === "TABBY" && !/^\S+@\S+\.\S+$/.test(email.trim())) return "Tabby needs your email address";
     if (!(Number(price) > 0)) return "Enter the price offered";
     if (new Date(end) <= new Date(start)) return "Pickup window end must be after the start";
     if (overLimit) return "The price is more than your available Pay Later credit";
@@ -200,8 +213,13 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
         setBusy(false);
         return;
       }
-      const res = await api<{ redirect: string }>("/api/loads", { json: payload(method === "PAY_LATER" ? { keyFactsOtp: otp } : {}) });
-      router.push(res.redirect);
+      const res = await api<{ redirect: string; loadId: string; tabbyRejection: string | null }>("/api/loads", { json: payload(method === "PAY_LATER" ? { keyFactsOtp: otp } : {}) });
+      if (/^https?:\/\//.test(res.redirect)) {
+        // Tabby's hosted checkout (or the local mock page): full page navigation.
+        window.location.assign(res.redirect);
+        return;
+      }
+      router.push(res.tabbyRejection ? `/agency/loads/${res.loadId}?tabby=rejected` : res.redirect);
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -299,12 +317,14 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
             <CardTitle>Load details</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <div className="grid grid-cols-2 gap-3">
+            {/* One per row: side by side the column is too narrow and the browser's calendar button gets clipped.
+                Clicking anywhere in the field opens the picker. */}
+            <div className="grid gap-3">
               <Field label="Pickup from" htmlFor="start" required>
-                <Input id="start" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+                <Input id="start" type="datetime-local" value={start} onClick={openPicker} onChange={(e) => setStart(e.target.value)} />
               </Field>
               <Field label="Pickup until" htmlFor="end" required>
-                <Input id="end" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+                <Input id="end" type="datetime-local" value={end} min={start || undefined} onClick={openPicker} onChange={(e) => setEnd(e.target.value)} />
               </Field>
             </div>
             <Field label="Goods type" htmlFor="goods" required>
@@ -314,14 +334,8 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
               <Field label="Weight (tonnes)" htmlFor="weight" required>
                 <Input id="weight" type="number" inputMode="decimal" min="0.1" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} />
               </Field>
-              <Field label="Truck type" htmlFor="truck" required>
-                <Select id="truck" value={truckType} onChange={(e) => setTruckType(e.target.value)}>
-                  {TRUCK_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </Select>
+              <Field label="Vehicle needed" htmlFor="truck" required>
+                <VehicleTypeSelect id="truck" value={vehicleType} onChange={setVehicleType} testId="vehicle-type" />
               </Field>
             </div>
             <Field label={`Price offered (${currency})`} htmlFor="price" required>
@@ -347,7 +361,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
               <span className="flex-1">
                 <span className="block font-semibold">Rihla Pay Later</span>
                 <span className="block text-xs text-slate-600">
-                  Demo Finance Partner pays the driver now; you repay later.{" "}
+                  Demo Finance Partner pays Rihla the freight after delivery; Rihla pays the driver. You repay the partner later.{" "}
                   {credit ? `Available for new bookings: ${formatMoney(credit.bookableMinor, currency)}` : "Not enabled for your company yet."}
                 </span>
               </span>
@@ -370,13 +384,27 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
             <button type="button" onClick={() => setMethod("DIRECT")} className={cn("flex items-start gap-3 rounded-lg border-2 p-3 text-start", method === "DIRECT" ? "border-brand-500 bg-brand-50/50" : "border-navy-100")} data-testid="method-direct">
               <Banknote className="mt-0.5 size-5 text-navy-600" />
               <span>
-                <span className="block font-semibold">
-                  Pay directly <span className="ms-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">outside Rihla</span>
-                </span>
-                <span className="block text-xs text-slate-600">You settle with the driver yourself. Rihla does not track this payment.</span>
+                <span className="block font-semibold">Pay Rihla now</span>
+                <span className="block text-xs text-slate-600">You pay the freight to Rihla when you post (simulated). Rihla holds it and pays the driver 100% after delivery. Cancel before pickup for a full refund.</span>
               </span>
             </button>
-            {overLimit && <Alert tone="warn">This price is more than your available Pay Later credit. Lower the price or choose &quot;Pay directly&quot;.</Alert>}
+            {tabby.enabled && (
+              <button type="button" onClick={() => setMethod("TABBY")} className={cn("flex items-start gap-3 rounded-lg border-2 p-3 text-start", method === "TABBY" ? "border-brand-500 bg-brand-50/50" : "border-navy-100")} data-testid="method-tabby">
+                <CalendarClock className="mt-0.5 size-5 text-navy-600" />
+                <span>
+                  <span className="block font-semibold">
+                    Pay with Tabby <span className="ms-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">{tabby.mock ? "mock checkout" : "Tabby sandbox"}</span>
+                  </span>
+                  <span className="block text-xs text-slate-600">Split the freight into 4 payments with Tabby. Tabby pays Rihla when a driver takes the load; Rihla pays the driver after delivery.</span>
+                </span>
+              </button>
+            )}
+            {method === "TABBY" && (
+              <Field label="Your email (Tabby sends the payment plan here)" htmlFor="buyerEmail" required>
+                <Input id="buyerEmail" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder={tabby.mock ? "you@company.com" : "otp.success@tabby.ai"} />
+              </Field>
+            )}
+            {overLimit && <Alert tone="warn">This price is more than your available Pay Later credit. Lower the price or choose &quot;Pay Rihla now&quot;.</Alert>}
           </CardContent>
         </Card>
 
@@ -402,7 +430,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
                 <dd className="text-end">Demo Finance Partner (simulated)</dd>
               </dl>
               <p className="rounded-lg bg-navy-50 p-3 text-xs text-slate-600">
-                The finance partner pays the driver 100% on your behalf once delivery is confirmed. You repay the finance partner the total above by the due date. Rihla never holds or moves money.
+                Once delivery is confirmed, the finance partner pays the freight to Rihla and Rihla pays the driver 100%. You repay the finance partner the total above by the due date.
               </p>
               {!otpSent ? (
                 <Button type="button" variant="brand" size="lg" className="w-full" onClick={sendOtp} data-testid="send-key-facts-otp">
@@ -421,7 +449,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit }: { currency
 
         {error && <Alert tone="error">{error}</Alert>}
         <Button type="submit" size="xl" variant={method === "PAY_LATER" && facts ? "brand" : "default"} loading={busy} disabled={(method === "PAY_LATER" && !!facts && otp.length !== 6) || overLimit} data-testid="submit-load">
-          {method === "PAY_LATER" ? (facts ? "Accept key facts & post load" : "Review key facts") : "Post load"}
+          {method === "PAY_LATER" ? (facts ? "Accept key facts & post load" : "Review key facts") : method === "TABBY" ? "Continue to Tabby" : "Pay Rihla & post load"}
         </Button>
       </div>
     </form>

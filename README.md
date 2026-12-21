@@ -1,8 +1,8 @@
 # Rihla — investor demo
 
-Rihla is a trucking marketplace. Agencies post loads, and verified drivers accept, pick up, carry and deliver them, with live GPS tracking. Agencies can choose **Rihla Pay Later**: a (simulated) finance partner, *Demo Finance Partner*, pays the driver 100% of the freight in one payout once delivery is confirmed. Nothing is paid at pickup. The agency repays the partner later, after 30, 45 or 60 days, for a flat fee.
+Rihla is a trucking marketplace. Agencies post loads, and verified drivers accept, pick up, carry and deliver them, with live GPS tracking. Drivers can accept the posted price or bid their own, and the agency picks a bid. Money always goes through Rihla: the agency pays Rihla when posting, pays with **Tabby** (pay in 4, AED/SAR loads), or uses **Rihla Pay Later**, where a (simulated) finance partner, *Demo Finance Partner*, pays the freight to Rihla once delivery is confirmed and the agency repays the partner after 30, 45 or 60 days for a flat fee. Rihla then pays the driver 100% of the agreed price in one payout, with no commission. Nothing is paid at pickup.
 
-> **Everything financial is simulated.** No real money moves, and Rihla never holds funds. Every money screen says so.
+> **Everything financial is simulated.** No real money moves. Every money screen says so. (In real operation, holding customer money needs a payment licence or a licensed escrow partner.)
 
 Stack:
 - Next.js 15 (App Router, TypeScript strict), Tailwind v4 and shadcn-style UI
@@ -81,7 +81,7 @@ Use two browsers or windows: agency on a laptop, driver on a phone (or a 360 px 
    - Tap the *Mumbai → Pune* lane. The OSRM route is drawn.
    - Enter 9 t, *32 ft multi axle*, price 28,000, then choose **Rihla Pay Later → 30 days**.
    - Review the key-facts card (amount, fee 1.5% = ₹420, total, due-date rule, late fee). Send the OTP, enter **123456**, and post.
-3. **Driver: Loads → Accept.** The load appears only for drivers with a matching truck type ("All trucks" shows everything).
+3. **Driver: Loads → Accept.** The load appears only for drivers with a matching vehicle type ("All vehicles" shows everything). The driver can also **Place bid** at their own price.
 4. **Agency: Load detail** shows the driver.
    - Demo Finance Partner approves the loan in about 2 s. Or switch to the Lender console and press **Approve** — set `DRAWDOWN_AUTO_APPROVE_MS` high if you want to do it by hand.
    - The agency home shows *Available credit* lower by ₹28,000.
@@ -89,7 +89,7 @@ Use two browsers or windows: agency on a laptop, driver on a phone (or a 360 px 
    - Nothing is paid yet: *Earnings* shows the trip's ₹28,000 as *Pending*.
 6. **Driver: Start trip → Simulate trip.** The server replays the 2-hour route in about 60 s. The agency's map moves live over SSE, and the ETA and "last update" change.
 7. **Driver: Arrived at drop** → POD photo → delivery code (shown to the agency).
-   - **Agency: Confirm delivery.** The driver is paid the full ₹28,000 (100%) with a reference like `DFP-UTR-482913`, on the trip screen and under *Earnings*. The loan's due date is set to delivery date + 30 days.
+   - **Agency: Confirm delivery.** Demo Finance Partner disburses ₹28,000 to Rihla (`DFP-DSB-…`) and Rihla pays the driver the full ₹28,000 (100%) with a reference like `RIH-UTR-482913`, on the trip screen and under *Earnings*. The loan's due date is set to delivery date + 30 days.
 8. **Agency: Pay Later** shows the amount, fee and due date. **Repay now (simulated)** → *Repaid*, and available credit is restored.
 9. **Admin:**
    - **Verification**: open Vikram Joshi's documents (zoom/rotate), then approve.
@@ -111,7 +111,8 @@ Every variable is documented in [`.env.example`](.env.example). The important on
 | `DEMO_MODE` | `true` | OTP 123456, demo logins, public `/investor`, auto-approve/auto-pay, Reset demo |
 | `OSRM_BASE_URL`, `NOMINATIM_BASE_URL`, `GEO_USER_AGENT` | public OSM servers | Called only from the server, max 1 req/s, cached. If OSRM fails, a straight line × 1.3 is used |
 | `S3_*` | empty | Empty → local disk (`LOCAL_UPLOAD_DIR`); filled → S3/R2 with presigned URLs |
-| `LENDER_ADAPTER` | `simulated` | `razorpayx_test` sends real **test-mode** payouts (see §5) |
+| `PAYOUT_RAIL` | `simulated` | Rihla → driver payouts. `razorpayx_test` sends real **test-mode** payouts (see §5) |
+| `TABBY_MODE` | `mock` in demo mode | `off`, `mock` (built-in mock checkout) or `sandbox` (needs `TABBY_SECRET_KEY` `sk_test_…`, `TABBY_MERCHANT_CODE`, `TABBY_WEBHOOK_SECRET`) |
 | `FEE_BPS_30/45/60` | 150/225/300 | Pay Later fees (basis points) |
 | `DRAWDOWN_AUTO_APPROVE_MS`, `PAYOUT_AUTO_COMPLETE_MS`, `SIMULATION_SECONDS` | 2000, 3000, 60 | Demo pacing |
 
@@ -169,10 +170,10 @@ Notes:
 ## 5. RazorpayX test mode (optional)
 
 1. Create a RazorpayX account and switch the dashboard to **Test mode**. Copy the API key id/secret (`rzp_test_…`) and the test **account number**.
-2. Set `LENDER_ADAPTER=razorpayx_test` and the three `RAZORPAYX_*` variables, then restart.
+2. Set `PAYOUT_RAIL=razorpayx_test` and the three `RAZORPAYX_*` variables, then restart.
 
 What changes:
-- **Payouts.** The driver's single full payout becomes a real *test* payout. The adapter creates a contact, a fund account (VPA `success@razorpay`, which always succeeds in test mode) and a payout, with the `X-Payout-Idempotency` header set to Rihla's key `trip:{id}:{stage}`. The worker polls the payout status, and the UTR from Razorpay replaces the simulated reference.
+- **Payouts.** Rihla's single full payout to the driver becomes a real *test* payout. The adapter creates a contact, a fund account (VPA `success@razorpay`, which always succeeds in test mode) and a payout, with the `X-Payout-Idempotency` header set to Rihla's key `trip:{id}:{stage}`. The worker polls the payout status, and the UTR from Razorpay replaces the simulated reference.
 - **Loans.** Drawdown approval and repayment stay simulated: RazorpayX has no lending API.
 - **Safety.**
   - Live keys (`rzp_live_…`) are refused.

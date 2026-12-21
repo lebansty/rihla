@@ -10,7 +10,7 @@ import { LoanStatusChip, TripStatusChip } from "@/components/status";
 import { AutoRefresh, EmptyState } from "@/components/states";
 import { formatMoney } from "@/lib/money";
 import { daysUntil, formatDate, formatDateTime, shortPlace } from "@/lib/format";
-import { truckLabel } from "@/modules/fleet/truckTypes";
+import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { getT } from "@/lib/i18n/server";
 import { CreditCard } from "./credit-card";
 
@@ -91,7 +91,7 @@ export default async function AgencyDashboard() {
                       {shortPlace(trip.load.pickupAddress)} → {shortPlace(trip.load.dropAddress)}
                     </p>
                     <p className="text-xs text-slate-500">
-                      {trip.load.goodsType} · {trip.load.weightTonnes} t · {truckLabel(trip.load.truckType)} · {trip.driver ? trip.driver.name : `pickup ${formatDateTime(trip.load.pickupWindowStart, actor.timezone)}`}
+                      {trip.load.goodsType} · {trip.load.weightTonnes} t · {vehicleLabel(trip.load.vehicleType)} · {trip.driver ? trip.driver.name : `pickup ${formatDateTime(trip.load.pickupWindowStart, actor.timezone)}`}
                     </p>
                   </div>
                   <div className="text-end">

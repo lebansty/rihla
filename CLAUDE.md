@@ -1,8 +1,9 @@
 # Rihla — working notes for Claude
 
 Rihla is an investor-demo web app: a trucking marketplace (agencies post loads, drivers carry them) with
-**simulated** "Rihla Pay Later" freight financing by "Demo Finance Partner". Rihla never holds money; every
-money screen says "Simulated — no real money". Live at https://demo.rihlatrans.tech (behind a site password).
+driver bidding and **simulated** payments: Rihla collects the freight (agency pays Rihla, Tabby BNPL for AED/SAR,
+or "Rihla Pay Later" where "Demo Finance Partner" disburses to Rihla after delivery) and pays the driver 100%,
+no commission. Every money screen says "Simulated — no real money". Live at https://demo.rihlatrans.tech (behind a site password).
 
 ## Stack
 Next.js 15.5 App Router (React 19, TS strict) · Tailwind v4 · Prisma 6 + Postgres 16 · zod v4 · jose JWT
@@ -36,7 +37,8 @@ done run: typecheck → lint → seed → test → build (and e2e when a user fl
 - `src/server/worker.ts` — in-process 1 s ticker started from `instrumentation.ts`: auto-approves drawdowns,
   dispatches/completes payouts, auto-confirms deliveries (24 h), moves loans DUE/OVERDUE. All work is driven by
   DB rows, so restarts are safe. `DISABLE_WORKER=true` turns it off (tests).
-- `src/modules/payments/lender/` — `LenderAdapter` with `simulated` (default) and `razorpayx_test` adapters.
+- `src/modules/payments/` — `lender/` (finance partner, simulated), `rail/` (Rihla → driver payouts:
+  `simulated` or `razorpayx_test`), `tabby/` (`mock` or `sandbox`), `collections.ts` (money into Rihla).
 
 ## Rules that matter
 - **Auth on the server, always.** `middleware.ts` only routes by role; every route handler calls
@@ -48,8 +50,12 @@ done run: typecheck → lint → seed → test → build (and e2e when a user fl
   balanced double-entry `postTransaction` (append-only ledger). Payouts are idempotent on
   `trip:{id}:full` via `INSERT … ON CONFLICT DO NOTHING` — never catch a unique violation inside a Postgres
   transaction (it aborts the tx). See `/money-flow`.
-- **Business rule:** the driver is paid **100% in one payout after delivery is confirmed** (agency confirms,
-  24 h auto-confirm, admin verifies POD, or admin resolves a dispute). No advance at pickup.
+- **Business rule:** money always goes through Rihla. The driver is paid **100% of the agreed price
+  (`Trip.priceMinor`), no commission, in one payout by Rihla after delivery is confirmed** (agency confirms,
+  24 h auto-confirm, admin verifies POD, or admin resolves a dispute). No advance at pickup. A payout is only
+  created once Rihla has RECEIVED the money (Collection).
+- **Vehicles:** 37 types in `fleet/vehicleTypes.ts` (must match the Prisma `VehicleType` enum). Drivers pick type
+  + vehicle number at registration and change them only via a request with a new RC + admin approval.
 - **Do not add `loading.tsx`** under agency/driver/admin/lender — it hangs `router.refresh()` in production.
   Navigation feedback comes from the NavPending bar in `components/shell.tsx`.
 - Errors to users are plain sentences via `AppError` (`badRequest`, `forbidden`, `notFound`, `conflict`).

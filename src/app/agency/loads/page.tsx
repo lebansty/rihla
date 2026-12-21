@@ -9,7 +9,7 @@ import { TripStatusChip } from "@/components/status";
 import { EmptyState } from "@/components/states";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime, shortPlace } from "@/lib/format";
-import { truckLabel } from "@/modules/fleet/truckTypes";
+import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +57,7 @@ export default async function AgencyLoads() {
                     <p className="text-xs text-slate-500">{t.load.goodsType}</p>
                   </Td>
                   <Td className="whitespace-nowrap">{formatDateTime(t.load.pickupWindowStart, actor.timezone)}</Td>
-                  <Td className="whitespace-nowrap">{truckLabel(t.load.truckType)}</Td>
+                  <Td className="whitespace-nowrap">{vehicleLabel(t.load.vehicleType)}</Td>
                   <Td>{t.driver?.name ?? <span className="text-slate-400">—</span>}</Td>
                   <Td className="text-end tabular-nums">{formatMoney(t.load.priceMinor, t.load.currency)}</Td>
                   <Td className="whitespace-nowrap">{t.load.paymentMethod === "PAY_LATER" ? `Pay Later ${t.load.tenorDays}d` : "Direct"}</Td>

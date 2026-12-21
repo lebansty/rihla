@@ -137,7 +137,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
       {s === "ACCEPTED" && (
         <Card className="space-y-3 p-4">
           <StepTitle n={1} title="Go to pickup" sub={trip.pickupAddress} />
-          {trip.payLater && trip.financeStatus === "REQUESTED" && <Alert tone="info">Demo Finance Partner is approving the trip finance… you will be paid 100% once delivery is confirmed.</Alert>}
+          {trip.payLater && trip.financeStatus === "REQUESTED" && <Alert tone="info">The agency&apos;s trip finance is being approved… Rihla pays you 100% once delivery is confirmed.</Alert>}
           <div className="overflow-hidden rounded-xl border border-navy-100">
             <RouteMap route={trip.route} pickup={trip.pickup} drop={trip.drop} height={220} />
           </div>
@@ -178,7 +178,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
       )}
 
       {/* Payment status */}
-      {trip.payLater && payment && (
+      {payment && (
         <Card className="space-y-2 p-4" data-testid="driver-payments">
           <div className="flex items-center justify-between">
             <p className="font-semibold">Your payments</p>
@@ -189,7 +189,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
               <p className="font-semibold">
                 {t("driver.fullPayment")} · {formatMoney(payment.amountMinor, payment.currency)}
               </p>
-              <p className="text-xs text-slate-500">{payment.status === "PAID" ? `${t("driver.paidBy")} · ${payment.ref} · ${formatDateTime(payment.paidAt, timezone)}` : "Sent to Demo Finance Partner, processing…"}</p>
+              <p className="text-xs text-slate-500">{payment.status === "PAID" ? `${t("driver.paidBy")} · ${payment.ref} · ${formatDateTime(payment.paidAt, timezone)}` : "Rihla is sending your payment…"}</p>
             </div>
             <PayoutStatusChip status={payment.status} />
           </div>
@@ -240,7 +240,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
         <Card className="p-4 text-center">
           <CheckCircle2 className="mx-auto size-10 text-emerald-500" />
           <p className="mt-2 text-lg font-semibold">{s === "DELIVERED" ? "Delivered — waiting for the agency to confirm" : s === "DISPUTED" ? "The agency raised a dispute — Rihla operations will contact you" : "Trip complete"}</p>
-          <p className="text-sm text-slate-500">{trip.payLater ? (payment?.status === "PAID" ? "You've been paid in full." : "Demo Finance Partner pays you 100% once delivery is confirmed.") : "This load is paid directly by the agency (outside Rihla)."}</p>
+          <p className="text-sm text-slate-500">{payment?.status === "PAID" ? "You've been paid in full by Rihla." : "Rihla pays you 100% once delivery is confirmed."}</p>
         </Card>
       )}
 

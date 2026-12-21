@@ -103,7 +103,7 @@ export function DemoLoginButton({ account }: { account: { userId: string; label:
         variant="outline"
         className="h-auto w-full justify-start gap-3 whitespace-normal px-4 py-3 text-start"
         loading={busy}
-        data-testid={`demo-login-${account.label.toLowerCase()}`}
+        data-testid={`demo-login-${account.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}`}
         onClick={async () => {
           setBusy(true);
           setError(null);

@@ -1,9 +1,9 @@
 import { requirePageActor } from "@/lib/auth/actor";
 import { listDrawdowns, portfolio } from "@/modules/credit/service";
-import { listPayouts } from "@/modules/payments/service";
+import { listDisbursements } from "@/modules/payments/collections";
 import { PageHeader } from "@/components/shell";
 import { Card, CardHeader, CardTitle, Stat, Table, Td, Th } from "@/components/ui/primitives";
-import { LoanStatusChip, PayoutStatusChip, SimulatedBadge } from "@/components/status";
+import { CollectionStatusChip, LoanStatusChip, SimulatedBadge } from "@/components/status";
 import { ActionButton, ReasonAction } from "@/components/actions";
 import { AutoRefresh, EmptyState } from "@/components/states";
 import { formatMoney } from "@/lib/money";
@@ -17,17 +17,17 @@ const fmtByCcy = (m: Record<string, number>) => Object.entries(m).map(([c, v]) =
 export default async function LenderPage() {
   const actor = await requirePageActor(["LENDER"]);
   const tz = actor.timezone;
-  const [p, requests, payouts] = await Promise.all([portfolio(), listDrawdowns(), listPayouts({ take: 60 })]);
+  const [p, requests, disbursements] = await Promise.all([portfolio(), listDrawdowns(), listDisbursements()]);
   const pending = requests.filter((d) => d.status === "REQUESTED");
   const recent = requests.filter((d) => d.status !== "REQUESTED").slice(0, 25);
-  const openPayouts = payouts.filter((x) => x.status !== "PAID");
-  const paidPayouts = payouts.filter((x) => x.status === "PAID").slice(0, 25);
+  const openDisb = disbursements.filter((x) => x.status !== "RECEIVED");
+  const doneDisb = disbursements.filter((x) => x.status === "RECEIVED").slice(0, 25);
   const demo = process.env.DEMO_MODE !== "false";
 
   return (
     <div className="space-y-6">
       <AutoRefresh ms={3000} />
-      <PageHeader title="Demo Finance Partner" subtitle={demo ? "Demo mode: loans within limit auto-approve after ~2 s and payouts complete after ~3 s. Use the buttons to act manually." : "Approve loans and complete payouts."} actions={<SimulatedBadge />} />
+      <PageHeader title="Demo Finance Partner" subtitle={demo ? "Demo mode: loans within limit auto-approve after ~2 s and disbursements to Rihla complete after ~3 s. Use the buttons to act manually." : "Approve loans and disburse the freight to Rihla after delivery."} actions={<SimulatedBadge />} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Loans outstanding" value={fmtByCcy(p.outstanding.byCurrency)} sub={`${p.outstanding.count} loans`} />
@@ -82,16 +82,15 @@ export default async function LenderPage() {
         )}
       </Card>
 
-      <Card>
+      <Card data-testid="disbursement-requests">
         <CardHeader>
-          <CardTitle>Payout instructions from Rihla</CardTitle>
+          <CardTitle>Disbursement requests from Rihla</CardTitle>
+          <p className="text-sm text-slate-500">After delivery is confirmed, pay the freight (the loan principal) to Rihla. Rihla then pays the driver 100%.</p>
         </CardHeader>
         <Table>
           <thead>
             <tr>
-              <Th>Received</Th>
-              <Th>Stage</Th>
-              <Th>Beneficiary (driver)</Th>
+              <Th>Requested</Th>
               <Th>Agency</Th>
               <Th className="text-end">Amount</Th>
               <Th>Reference</Th>
@@ -100,21 +99,19 @@ export default async function LenderPage() {
             </tr>
           </thead>
           <tbody>
-            {[...openPayouts, ...paidPayouts].map((x) => (
+            {[...openDisb, ...doneDisb].map((x) => (
               <tr key={x.id}>
                 <Td className="whitespace-nowrap text-xs">{formatDateTime(x.createdAt, tz)}</Td>
-                <Td>{x.stage}</Td>
-                <Td>{x.driver.name}</Td>
-                <Td>{x.trip.load.agency.name}</Td>
+                <Td>{x.load.agency.name}</Td>
                 <Td className="text-end tabular-nums">{formatMoney(x.amountMinor, x.currency)}</Td>
-                <Td className="font-mono text-xs">{x.lenderTxnRef ?? "—"}</Td>
+                <Td className="font-mono text-xs">{x.providerRef ?? "—"}</Td>
                 <Td>
-                  <PayoutStatusChip status={x.status} />
+                  <CollectionStatusChip status={x.status} />
                 </Td>
                 <Td>
-                  {x.status !== "PAID" && x.status !== "FAILED" && (
-                    <ActionButton endpoint={`/api/lender/payouts/${x.id}`} size="sm" variant="brand">
-                      Pay now
+                  {(x.status === "CREATED" || x.status === "PROCESSING") && (
+                    <ActionButton endpoint={`/api/lender/disbursements/${x.id}`} size="sm" variant="brand" data-testid="disburse-now">
+                      Disburse now
                     </ActionButton>
                   )}
                 </Td>

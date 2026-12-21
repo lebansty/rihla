@@ -3,14 +3,15 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, MapPin, Route as RouteIcon, Weight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/primitives";
+import { Card, Input, Textarea } from "@/components/ui/primitives";
+import { BidStatusChip } from "@/components/status";
 import { LoadsMap } from "@/components/map";
 import { EmptyState } from "@/components/states";
 import { api } from "@/lib/client/api";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime, shortPlace } from "@/lib/format";
 import { formatDuration, formatKm, type LatLng } from "@/lib/geo/geo";
-import { truckLabel } from "@/modules/fleet/truckTypes";
+import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { useT } from "@/lib/i18n/client";
 
 interface LoadCard {
@@ -22,19 +23,71 @@ interface LoadCard {
   pickupWindowStart: string;
   weightTonnes: number;
   goodsType: string;
-  truckType: string;
+  vehicleType: string;
   priceMinor: number;
   currency: string;
   distanceMeters: number;
   durationSeconds: number;
   agency: string;
   payLater: boolean;
+  openBids: number;
+  myBid: { id: string; amountMinor: number; note: string | null; status: string } | null;
+}
+
+/** Bottom sheet for placing or changing a bid (any price, above or below the agency's). */
+function BidSheet({ load, onClose }: { load: LoadCard; onClose: () => void }) {
+  const router = useRouter();
+  const major = (m: number) => (m / 100).toString();
+  const [amount, setAmount] = useState(load.myBid ? major(load.myBid.amountMinor) : major(load.priceMinor));
+  const [note, setNote] = useState(load.myBid?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="space-y-3 rounded-lg border-2 border-brand-400 bg-brand-50/40 p-3" data-testid="bid-sheet">
+      <p className="text-sm font-semibold">{load.myBid ? "Change your bid" : "Your price for this load"}</p>
+      <p className="text-xs text-slate-600">The agency offered {formatMoney(load.priceMinor, load.currency)}. Bid any amount; the agency chooses a driver. You are paid 100% of the agreed price by Rihla after delivery — no commission.</p>
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-semibold">{load.currency}</span>
+        <Input type="number" inputMode="numeric" min="1" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-12 text-lg font-bold" aria-label="Bid amount" data-testid="bid-amount-input" />
+      </div>
+      <Textarea placeholder="Note for the agency (optional), e.g. can load tonight" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} aria-label="Note" />
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="ghost" size="lg" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          size="lg"
+          variant="brand"
+          loading={busy}
+          disabled={!(Number(amount) > 0)}
+          data-testid="submit-bid"
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              await api(`/api/loads/${load.id}/bids`, { json: { amount: Number(amount), note: note.trim() || undefined } });
+              onClose();
+              router.refresh();
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {load.myBid ? "Update bid" : "Send bid"}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: LoadCard[]; canAccept: boolean; timezone: string; myTruck: string | null }) {
   const t = useT();
   const router = useRouter();
   const [selected, setSelected] = useState<string | null>(null);
+  const [bidding, setBidding] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; msg: string } | null>(null);
 
@@ -57,7 +110,8 @@ export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: Loa
               </div>
               <div className="text-end">
                 <p className="text-xl font-extrabold tabular-nums text-navy-900">{formatMoney(l.priceMinor, l.currency)}</p>
-                {l.payLater && <p className="text-[11px] font-semibold text-emerald-700">100% paid after delivery</p>}
+                <p className="text-[11px] font-semibold text-emerald-700">Paid 100% by Rihla after delivery · no commission</p>
+                {l.openBids > 0 && <p className="text-[11px] text-slate-500">{l.openBids} bid{l.openBids === 1 ? "" : "s"} so far</p>}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2 text-sm">
@@ -70,44 +124,79 @@ export function LoadsBoard({ loads, canAccept, timezone, myTruck }: { loads: Loa
               <span className="flex items-center gap-1.5">
                 <Weight className="size-4 text-slate-400" /> {l.weightTonnes} t · {l.goodsType}
               </span>
-              <span className={l.truckType === myTruck ? "font-semibold text-emerald-700" : "text-slate-500"}>{truckLabel(l.truckType)}</span>
+              <span className={l.vehicleType === myTruck ? "font-semibold text-emerald-700" : "text-slate-500"}>{vehicleLabel(l.vehicleType)}</span>
             </div>
             <p className="flex items-start gap-1 text-xs text-slate-500">
               <MapPin className="mt-0.5 size-3 shrink-0" /> {l.pickupAddress}
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                size="lg"
-                onClick={() => {
-                  setSelected(l.id);
-                  document.getElementById("loads-map")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                }}
-              >
-                {t("driver.viewOnMap")}
-              </Button>
-              <Button
-                size="lg"
-                variant="brand"
-                disabled={!canAccept}
-                loading={busy === l.id}
-                data-testid="accept-load"
-                onClick={async () => {
-                  setBusy(l.id);
-                  setError(null);
-                  try {
-                    const res = await api<{ redirect: string }>(`/api/loads/${l.id}/accept`, { method: "POST" });
-                    router.push(res.redirect);
-                  } catch (e) {
-                    setError({ id: l.id, msg: (e as Error).message });
-                    setBusy(null);
-                    router.refresh();
-                  }
-                }}
-              >
-                {t("driver.accept")}
-              </Button>
-            </div>
+            {l.myBid && (
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm" data-testid="my-bid">
+                <span>
+                  Your bid: <span className="font-bold tabular-nums">{formatMoney(l.myBid.amountMinor, l.currency)}</span>
+                </span>
+                <BidStatusChip status={l.myBid.status} />
+              </div>
+            )}
+            {bidding === l.id ? (
+              <BidSheet load={l} onClose={() => setBidding(null)} />
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  size="lg"
+                  variant="brand"
+                  disabled={!canAccept || l.vehicleType !== myTruck}
+                  loading={busy === l.id}
+                  data-testid="accept-load"
+                  onClick={async () => {
+                    setBusy(l.id);
+                    setError(null);
+                    try {
+                      const res = await api<{ redirect: string }>(`/api/loads/${l.id}/accept`, { method: "POST" });
+                      router.push(res.redirect);
+                    } catch (e) {
+                      setError({ id: l.id, msg: (e as Error).message });
+                      setBusy(null);
+                      router.refresh();
+                    }
+                  }}
+                >
+                  {t("driver.accept")} {formatMoney(l.priceMinor, l.currency)}
+                </Button>
+                <Button variant="outline" size="lg" disabled={!canAccept || l.vehicleType !== myTruck || l.myBid?.status === "AWARD_PENDING_PAYMENT"} onClick={() => setBidding(l.id)} data-testid="place-bid">
+                  {l.myBid ? "Edit bid" : "Place bid"}
+                </Button>
+                {l.myBid?.status === "ACTIVE" && (
+                  <Button
+                    variant="ghost"
+                    size="lg"
+                    className="col-span-2"
+                    data-testid="withdraw-bid"
+                    onClick={async () => {
+                      setError(null);
+                      try {
+                        await api(`/api/loads/${l.id}/bids?bidId=${l.myBid!.id}`, { method: "DELETE" });
+                        router.refresh();
+                      } catch (e) {
+                        setError({ id: l.id, msg: (e as Error).message });
+                      }
+                    }}
+                  >
+                    Withdraw bid
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="col-span-2"
+                  onClick={() => {
+                    setSelected(l.id);
+                    document.getElementById("loads-map")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }}
+                >
+                  {t("driver.viewOnMap")}
+                </Button>
+              </div>
+            )}
             {error?.id === l.id && <p className="text-sm text-red-600">{error.msg}</p>}
           </div>
         </Card>

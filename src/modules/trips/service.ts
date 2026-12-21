@@ -10,6 +10,8 @@ import { formatMoney } from "@/lib/money";
 import { countDocuments, listDocuments, markOwnerDocumentsVerified, saveDocument } from "@/modules/documents/service";
 import { cancelDrawdownForTrip, getDrawdownForTrip, setDueDateOnDelivery } from "@/modules/credit/service";
 import { createPayoutInstruction, dispatchPayout, payoutsForTrip } from "@/modules/payments/service";
+import { collectionsForLoad, dispatchDisbursement, heldForLoad, refundLoadMoney, requestPartnerDisbursement, runTabbyAfterCommit } from "@/modules/payments/collections";
+import { Accounts, postTransaction } from "@/modules/ledger/service";
 import { notify } from "@/modules/notifications/service";
 import { assertTripTransition, InvalidTransitionError, ACTIVE_TRIP_STATUSES } from "./stateMachine";
 
@@ -71,6 +73,7 @@ const tripInclude = {
   events: { orderBy: { createdAt: "asc" } },
   drawdown: true,
   payouts: { orderBy: { createdAt: "asc" } },
+  collections: { orderBy: { createdAt: "asc" } },
 } satisfies Prisma.TripInclude;
 
 export type TripDetail = Prisma.TripGetPayload<{ include: typeof tripInclude }>;
@@ -149,6 +152,9 @@ export async function performTripAction(actor: Actor, tripId: string, action: Tr
         if (action.otp !== trip.pickupOtp) throw badRequest("That pickup code is not correct. Ask the agency for the code shown in their app.", "OTP_INVALID");
         const dd = trip.load.paymentMethod === "PAY_LATER" ? await getDrawdownForTrip(trip.id, tx) : null;
         if (dd?.status === "REQUESTED") throw new AppError(409, "Finance approval is still processing. Try again in a few seconds.", "FINANCE_PENDING");
+        if (trip.load.paymentMethod !== "PAY_LATER" && (await heldForLoad(tx, trip.loadId)) < trip.priceMinor) {
+          throw new AppError(409, "The agency's payment to Rihla is still processing. Try again in a few seconds.", "PAYMENT_PENDING");
+        }
         await tx.trip.update({ where: { id: trip.id }, data: { pickupVerifiedAt: new Date() } });
         await recordTripEvent(tx, { tripId: trip.id, type: "PICKUP_OTP_VERIFIED", note: "Pickup code verified, goods loaded", actorUserId: uid });
         return tx.trip.findUniqueOrThrow({ where: { id: trip.id } });
@@ -185,8 +191,9 @@ export async function performTripAction(actor: Actor, tripId: string, action: Tr
         if (action.action === "RESOLVE_DISPUTE" && trip.status !== "DISPUTED") throw badRequest("This trip has no open dispute.");
         const t = await transitionTrip(tx, trip, "POD_VERIFIED", uid, { note });
         await markOwnerDocumentsVerified(tx, "TRIP", trip.id);
-        const payoutId = await releaseDriverPayment(tx, { ...t, load: trip.load }, uid);
-        if (payoutId) afterCommit.push(() => dispatchPayout(payoutId));
+        const next = await releaseDriverPayment(tx, { ...t, load: trip.load }, uid);
+        if (next.payoutId) afterCommit.push(() => dispatchPayout(next.payoutId!));
+        if (next.disbursementId) afterCommit.push(() => dispatchDisbursement(next.disbursementId!));
         return tx.trip.findUniqueOrThrow({ where: { id: trip.id } });
       }
 
@@ -196,6 +203,11 @@ export async function performTripAction(actor: Actor, tripId: string, action: Tr
       case "CANCEL": {
         if (trip.pickupVerifiedAt) throw badRequest("Goods are already loaded; this trip can't be cancelled. Raise a dispute with Rihla operations.");
         await cancelDrawdownForTrip(tx, trip.id, uid);
+        const work = await refundLoadMoney(tx, { loadId: trip.loadId, amountMinor: "ALL", reason: "Load cancelled", actorUserId: uid });
+        await tx.collection.updateMany({ where: { loadId: trip.loadId, status: "CREATED", source: "TABBY" }, data: { status: "CANCELLED", failureReason: "Load cancelled" } });
+        afterCommit.push(() => runTabbyAfterCommit(work, "Load cancelled"));
+        const { closeBidsForLoad } = await import("@/modules/marketplace/bids");
+        await closeBidsForLoad(tx, trip.loadId, null, "Load cancelled");
         return transitionTrip(tx, trip, "CANCELLED", uid, { note: `Cancelled: ${action.reason}` });
       }
     }
@@ -206,36 +218,76 @@ export async function performTripAction(actor: Actor, tripId: string, action: Tr
 }
 
 /**
- * Delivery confirmed (agency, auto-confirm, admin POD check or dispute resolution): instruct the single 100% payout
- * to the driver (Pay Later), or close the trip (paid directly). Nothing is paid before this point. Returns the payout to dispatch.
+ * Delivery confirmed (agency, auto-confirm, admin POD check or dispute resolution). Money always reaches the driver
+ * through Rihla, 100% in one payout, never before this point:
+ *  - Pay Later: ask the finance partner to disburse the freight to Rihla; the payout follows when it arrives;
+ *  - Direct / Tabby: the agency's money is already with Rihla, so the payout is created now.
  */
-async function releaseDriverPayment(tx: Db, trip: Trip & { load: { priceMinor: number; currency: string; paymentMethod: string } }, uid: string | null): Promise<string | null> {
-  const dd = await getDrawdownForTrip(trip.id, tx);
-  const financed = dd?.status === "APPROVED";
-  if (!financed || !trip.driverId) {
-    await transitionTrip(tx, trip, "CLOSED", uid, { note: "Trip closed (paid directly by the agency, outside Rihla)" });
-    return null;
+async function releaseDriverPayment(
+  tx: Db,
+  trip: Trip & { load: { id: string; priceMinor: number; currency: string; paymentMethod: string } },
+  uid: string | null,
+): Promise<{ payoutId?: string; disbursementId?: string }> {
+  if (!trip.driverId) {
+    await transitionTrip(tx, trip, "CLOSED", uid, { note: "Trip closed" });
+    return {};
   }
+  if (trip.load.paymentMethod === "PAY_LATER") {
+    const dd = await getDrawdownForTrip(trip.id, tx);
+    if (dd?.status !== "APPROVED") {
+      await transitionTrip(tx, trip, "CLOSED", uid, { note: "Trip closed (no approved Pay Later loan; freight settled outside Rihla)" });
+      return {};
+    }
+    const c = await requestPartnerDisbursement(tx, { tripId: trip.id, loadId: trip.loadId, amountMinor: dd.principalMinor, currency: dd.currency, countryCode: trip.countryCode, actorUserId: uid });
+    await recordTripEvent(tx, { tripId: trip.id, type: "DISBURSEMENT_REQUESTED", note: `Demo Finance Partner asked to pay the freight (${formatMoney(dd.principalMinor, dd.currency)}) to Rihla; Rihla then pays the driver 100%`, actorUserId: uid });
+    return { disbursementId: c.id };
+  }
+  const collections = await collectionsForLoad(trip.loadId, tx);
+  if (collections.length === 0) {
+    // Trips created before Rihla collected payments.
+    await transitionTrip(tx, trip, "CLOSED", uid, { note: "Trip closed (paid directly by the agency, outside Rihla)" });
+    return {};
+  }
+  const held = await heldForLoad(tx, trip.loadId);
+  if (held < trip.priceMinor) throw new AppError(409, "The agency's payment hasn't reached Rihla yet, so the driver can't be paid. Rihla operations will follow up.", "PAYMENT_PENDING");
+  await postTransaction(tx, {
+    refType: "Trip",
+    refId: trip.id,
+    currency: trip.load.currency,
+    countryCode: trip.countryCode,
+    memo: "Delivery confirmed: agency's payment now owed to the driver",
+    lines: [
+      { account: Accounts.agencyPrepayment(trip.loadId), debitMinor: trip.priceMinor },
+      { account: Accounts.driverPayable(trip.id), creditMinor: trip.priceMinor },
+    ],
+  });
+  return { payoutId: (await payDriverFromRihla(tx, trip.id, uid)) ?? undefined };
+}
+
+/** Create Rihla's single 100% payout to the driver (idempotent). Called once Rihla holds the freight. */
+export async function payDriverFromRihla(tx: Db, tripId: string, uid: string | null): Promise<string | null> {
+  const trip = await tx.trip.findUniqueOrThrow({ where: { id: tripId }, include: { load: true, drawdown: true } });
+  if (!trip.driverId) return null;
   const { payout, created } = await createPayoutInstruction(tx, {
     tripId: trip.id,
-    drawdownId: dd.id,
+    drawdownId: trip.drawdown?.id ?? null,
     driverId: trip.driverId,
     stage: "FULL",
-    amountMinor: trip.load.priceMinor,
+    amountMinor: trip.priceMinor,
     currency: trip.load.currency,
     countryCode: trip.countryCode,
     actorUserId: uid,
   });
-  if (created) await recordTripEvent(tx, { tripId: trip.id, type: "PAYOUT_INSTRUCTED", note: `Full freight of ${formatMoney(trip.load.priceMinor, trip.load.currency)} (100%) sent to Demo Finance Partner for payout to the driver`, actorUserId: uid });
+  if (created) await recordTripEvent(tx, { tripId: trip.id, type: "PAYOUT_INSTRUCTED", note: `Rihla is paying the driver the full freight of ${formatMoney(trip.priceMinor, trip.load.currency)} (100%)`, actorUserId: uid });
   return payout.id;
 }
 
-/** Called by the payments module once the finance partner has paid. */
+/** Called by the payments module once Rihla's payout to the driver has completed. */
 export async function onPayoutPaid(tx: Db, tripId: string, stage: PayoutStage, payout: PayoutInstruction, actorUserId: string | null): Promise<void> {
   await recordTripEvent(tx, {
     tripId,
     type: "DRIVER_PAID",
-    note: `Full freight of ${formatMoney(payout.amountMinor, payout.currency)} paid to driver by Demo Finance Partner · ${payout.lenderTxnRef}`,
+    note: `Full freight of ${formatMoney(payout.amountMinor, payout.currency)} paid to the driver by Rihla · ${payout.lenderTxnRef}`,
     actorUserId,
   });
   if (stage === "FULL") {
@@ -315,13 +367,14 @@ export async function autoConfirmDeliveries(): Promise<void> {
   const cutoff = new Date(Date.now() - config().CONFIRM_WINDOW_HOURS * 3600_000);
   const due = await db.trip.findMany({ where: { status: "DELIVERED", deliveredAt: { lte: cutoff } }, include: { load: true }, take: 20 });
   for (const trip of due) {
-    let payoutId: string | null = null;
+    let next: { payoutId?: string; disbursementId?: string } = {};
     await db
       .$transaction(async (tx) => {
         const t = await transitionTrip(tx, trip, "POD_VERIFIED", null, { note: `Auto-confirmed after ${config().CONFIRM_WINDOW_HOURS} h without a dispute` });
-        payoutId = await releaseDriverPayment(tx, { ...t, load: trip.load }, null);
+        next = await releaseDriverPayment(tx, { ...t, load: trip.load }, null);
       })
       .catch((e) => console.error("[trips] auto-confirm failed", e));
-    if (payoutId) await dispatchPayout(payoutId);
+    if (next.payoutId) await dispatchPayout(next.payoutId);
+    if (next.disbursementId) await dispatchDisbursement(next.disbursementId);
   }
 }

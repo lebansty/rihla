@@ -13,7 +13,7 @@ async function main() {
     const { trips } = await seedDemo(prisma);
     console.log(`Seeded demo data: ${trips} trips in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     console.log("Demo accounts (OTP 123456 in demo mode):");
-    for (const a of DEMO_ACCOUNTS) console.log(`  ${a.label.padEnd(7)} ${a.phone}  ${a.name}`);
+    for (const a of DEMO_ACCOUNTS) console.log(`  ${a.label.padEnd(13)} ${a.phone}  ${a.name}`);
   } finally {
     await prisma.$disconnect();
   }

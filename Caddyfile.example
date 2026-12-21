@@ -12,6 +12,11 @@ demo.example.com {
 		reverse_proxy app:3000
 	}
 
+	# Public, no password: Tabby's servers call this. The app checks the X-Auth-Key header itself.
+	handle /api/payments/tabby/webhook {
+		reverse_proxy app:3000
+	}
+
 	handle {
 		# One shared username/password for the whole demo (investors get it from you).
 		basic_auth {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { anyPhoneSchema, mobileSchema } from "@/lib/phone";
+import { normalizeVehicleNumber, VEHICLE_NUMBER_RE, VEHICLE_TYPE_VALUES } from "@/modules/fleet/vehicleTypes";
 
 const upperNoSpaces = (v: string) => v.replace(/\s+/g, "").toUpperCase();
 
@@ -26,10 +27,11 @@ export const driverRegistrationSchema = z.object({
     .max(120)
     .optional()
     .transform((v) => (v ? v : undefined)),
-  rcNumber: z
+  vehicleType: z.enum(VEHICLE_TYPE_VALUES, { message: "Choose your vehicle type" }),
+  vehicleNumber: z
     .string()
-    .transform(upperNoSpaces)
-    .pipe(z.string().regex(/^[A-Z0-9]{6,15}$/, "Letters and numbers only, 6–15 characters")),
+    .transform(normalizeVehicleNumber)
+    .pipe(z.string().regex(VEHICLE_NUMBER_RE, "Letters and numbers only, 4–15 characters")),
   licenceNumber: z
     .string()
     .transform(upperNoSpaces)

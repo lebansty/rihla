@@ -1,5 +1,4 @@
-import { SimulatedLenderAdapter } from "./simulated";
-import type { DrawdownRequest, LenderAdapter, PayoutRequest, PayoutResultStatus } from "./types";
+import type { PayoutRail, PayoutRequest, PayoutResultStatus } from "./types";
 
 export interface RazorpayXConfig {
   baseUrl: string;
@@ -11,14 +10,12 @@ export interface RazorpayXConfig {
 type Fetch = typeof fetch;
 
 /**
- * RazorpayX **test mode** payouts (no real money). Drawdowns and repayments stay simulated because
- * RazorpayX is a payouts API, not a lending API; only the driver payouts are real test-mode payouts.
+ * RazorpayX **test mode** payouts (no real money): Rihla's own payout account paying drivers.
  * Test-mode beneficiary: the RazorpayX sandbox VPA `success@razorpay`.
  */
-export class RazorpayXTestAdapter implements LenderAdapter {
-  readonly name = "Demo Finance Partner (RazorpayX test mode)";
+export class RazorpayXTestAdapter implements PayoutRail {
+  readonly name = "Rihla payouts (RazorpayX test mode)";
   readonly simulated = false;
-  private sim = new SimulatedLenderAdapter();
   private contactCache = new Map<string, string>();
   private fundAccountCache = new Map<string, string>();
 
@@ -41,14 +38,6 @@ export class RazorpayXTestAdapter implements LenderAdapter {
     const json = (await res.json().catch(() => ({}))) as T & { error?: { description?: string } };
     if (!res.ok) throw new Error(`RazorpayX ${method} ${path} failed: ${json.error?.description ?? res.status}`);
     return json;
-  }
-
-  requestDrawdown(input: DrawdownRequest) {
-    return this.sim.requestDrawdown(input);
-  }
-
-  getRepaymentStatus(ref: string) {
-    return this.sim.getRepaymentStatus(ref);
   }
 
   private async fundAccountFor(b: PayoutRequest["beneficiary"]): Promise<string> {
