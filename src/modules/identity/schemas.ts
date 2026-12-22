@@ -14,6 +14,25 @@ export const optionalEmailSchema = z
   .transform((v) => (v ? v : undefined))
   .pipe(z.email("Enter a valid email address").optional());
 
+/** A customs clearing agent the agency works with: phone with country code, name optional. */
+export const clearingAgentSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .max(80, "At most 80 characters")
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  phone: anyPhoneSchema,
+});
+export type ClearingAgentInput = z.infer<typeof clearingAgentSchema>;
+
+export const MAX_CLEARING_AGENTS = 10;
+
+export const clearingAgentsSchema = z
+  .array(clearingAgentSchema)
+  .max(MAX_CLEARING_AGENTS, `Add at most ${MAX_CLEARING_AGENTS} clearing agents`)
+  .refine((a) => new Set(a.map((x) => x.phone)).size === a.length, "The same clearing agent number is listed twice");
+
 export const agencyRegistrationSchema = z.object({
   companyName: z.string().trim().min(2, "At least 2 characters").max(120, "At most 120 characters"),
   vatNumber: z
@@ -28,6 +47,8 @@ export const agencyRegistrationSchema = z.object({
   companyPhone: anyPhoneSchema,
   contactName: z.string().trim().min(2).max(80).optional(),
   email: optionalEmailSchema,
+  /** Optional: customs clearing agents (more can be added later on the profile). */
+  clearingAgents: clearingAgentsSchema.default([]),
 });
 
 export const driverRegistrationSchema = z.object({

@@ -12,8 +12,7 @@
     "db:deploy": "prisma migrate deploy",
     "seed": "node --conditions=react-server --import tsx prisma/seed.ts",
     "test": "vitest run",
-    "e2e": "playwright test",
-    "seed:if-empty": "node --conditions=react-server --import tsx prisma/seed.ts --if-empty"
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",

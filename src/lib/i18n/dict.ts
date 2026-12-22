@@ -1,6 +1,5 @@
 export const en = {
   "app.tagline": "Book trucks. Pay later. Drivers paid on time.",
-  "app.demoBanner": "Demo environment — sample data, simulated payments",
   "app.simulated": "Simulated — no real money",
   "app.financePartner": "Demo Finance Partner",
 
@@ -18,7 +17,6 @@ export const en = {
   "nav.trips": "Trips",
   "nav.payments": "Payments",
   "nav.drivers": "Drivers",
-  "nav.investor": "Investor view",
   "nav.lender": "Finance desk",
   "nav.logout": "Log out",
 
@@ -50,9 +48,6 @@ export const en = {
   "login.sendCode": "Send code",
   "login.code": "6-digit code",
   "login.verify": "Verify & log in",
-  "login.demoHint": "Demo mode: the code is always 123456",
-  "login.demoAccounts": "Demo accounts",
-  "login.loginAs": "Log in as",
 
   "agency.creditLimit": "Pay Later credit",
   "agency.available": "Available",
@@ -85,7 +80,6 @@ export const en = {
   "driver.complete": "Complete delivery",
   "driver.sharingLocation": "Sharing location",
   "driver.keepOpen": "Keep this screen open while driving — browsers stop sharing location when the app is closed.",
-  "driver.simulate": "Simulate trip (demo)",
   "driver.fullPayment": "Payment",
   "driver.paidBy": "Paid by Rihla",
 
@@ -111,7 +105,6 @@ export type Dict = Record<DictKey, string>;
 /** Arabic (partial; falls back to English) — shows GCC readiness with right-to-left layout. */
 export const ar: Partial<Dict> = {
   "app.tagline": "احجز الشاحنات. ادفع لاحقًا. يحصل السائقون على أجورهم في الوقت المحدد.",
-  "app.demoBanner": "بيئة تجريبية — بيانات نموذجية ومدفوعات محاكاة",
   "app.simulated": "محاكاة — لا أموال حقيقية",
   "app.financePartner": "شريك التمويل التجريبي",
   "nav.dashboard": "لوحة التحكم",
@@ -128,7 +121,6 @@ export const ar: Partial<Dict> = {
   "nav.trips": "الرحلات",
   "nav.payments": "المدفوعات",
   "nav.drivers": "السائقون",
-  "nav.investor": "عرض المستثمر",
   "nav.lender": "مكتب التمويل",
   "nav.logout": "تسجيل الخروج",
   "common.loading": "جارٍ التحميل…",
@@ -146,9 +138,6 @@ export const ar: Partial<Dict> = {
   "login.sendCode": "إرسال الرمز",
   "login.code": "رمز من 6 أرقام",
   "login.verify": "تحقق وسجّل الدخول",
-  "login.demoHint": "الوضع التجريبي: الرمز دائمًا 123456",
-  "login.demoAccounts": "حسابات تجريبية",
-  "login.loginAs": "الدخول باسم",
   "driver.available": "متاح للشحنات",
   "driver.currentTrip": "الرحلة الحالية",
   "driver.accept": "قبول",

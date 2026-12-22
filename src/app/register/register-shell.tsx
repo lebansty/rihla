@@ -62,7 +62,7 @@ export function useRegistration<T>(opts: { schema: ZodType<T>; endpoint: string 
   return { errors, step, setStep, otp, setOtp, busy, error, setError, validate, sendOtp, submit, sentTo };
 }
 
-export function OtpStep({ phone, otp, setOtp, busy, error, onBack, onSubmit, demo, sentTo }: { phone: string; otp: string; setOtp: (v: string) => void; busy: boolean; error: string | null; onBack: () => void; onSubmit: () => void; demo: boolean; sentTo?: string | null }) {
+export function OtpStep({ phone, otp, setOtp, busy, error, onBack, onSubmit, sentTo }: { phone: string; otp: string; setOtp: (v: string) => void; busy: boolean; error: string | null; onBack: () => void; onSubmit: () => void; sentTo?: string | null }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm">
@@ -72,7 +72,6 @@ export function OtpStep({ phone, otp, setOtp, busy, error, onBack, onSubmit, dem
         <Label htmlFor="reg-otp">Verification code</Label>
         <OtpInput id="reg-otp" value={otp} onChange={setOtp} autoFocus />
       </div>
-      {demo && !sentTo && <p className="text-xs text-amber-800">Demo mode: the code is always 123456</p>}
       {error && <Alert tone="error">{error}</Alert>}
       <div className="flex gap-2">
         <Button type="button" variant="outline" size="lg" onClick={onBack} disabled={busy}>

@@ -42,7 +42,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://rihla:rihla@localhost:5432/rihla?schema=public
       SESSION_SECRET: ci-only-session-secret-not-used-anywhere-else
-      DEMO_MODE: "true"
+      TEST_OTP_CODE: "123456"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v5
@@ -56,14 +56,14 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npm run typecheck
       - run: npx eslint src prisma e2e
-      - name: Seed demo data (the payout idempotency test needs it)
+      - name: Seed test data (the payout idempotency test needs it)
         run: npm run seed
       - name: Unit tests
         run: npm test
         env:
           DISABLE_WORKER: "true"
       - run: npm run build
-      - name: Re-seed fresh data for the demo script
+      - name: Re-seed fresh test data for the e2e script
         run: npm run seed
 
       - name: Install Playwright browser
@@ -122,13 +122,13 @@ jobs:
           cache-to: type=gha,mode=max
 
       # The VPS auto-deploys whatever lands on :latest, so prove the image boots first:
-      # migrations, first-boot seed, health endpoint and a real page, against an empty database.
+      # migrations, health endpoint and a real page, against an empty database.
       - name: Smoke-test the image
         run: |
           docker images rihla:candidate --format 'image size: {{.Size}}'
           docker run -d --name candidate --network host \
             -e DATABASE_URL=postgresql://rihla:rihla@localhost:5432/rihla?schema=public \
-            -e SESSION_SECRET=ci-smoke-test-secret-0123456789 -e DEMO_MODE=true -e APP_URL=http://localhost:3000 \
+            -e SESSION_SECRET=ci-smoke-test-secret-0123456789 -e APP_URL=http://localhost:3000 \
             rihla:candidate
           for i in $(seq 1 60); do
             if curl -fsS http://localhost:3000/api/health 2>/dev/null | grep -q '"${{ github.sha }}"'; then

@@ -15,7 +15,7 @@ export default function Page() {
         <Card className="p-6">
           <h1 className="text-2xl font-bold">Register as Agency</h1>
           <p className="mb-6 text-sm text-slate-500">For companies that need goods moved. We verify your documents before you can post loads, usually within one business day.</p>
-          <AgencyForm demo={process.env.DEMO_MODE !== "false"} />
+          <AgencyForm />
         </Card>
         <p className="mt-4 text-center text-sm text-slate-500">
           Already registered?{" "}

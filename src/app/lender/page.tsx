@@ -22,12 +22,11 @@ export default async function LenderPage() {
   const recent = requests.filter((d) => d.status !== "REQUESTED").slice(0, 25);
   const openDisb = disbursements.filter((x) => x.status !== "RECEIVED");
   const doneDisb = disbursements.filter((x) => x.status === "RECEIVED").slice(0, 25);
-  const demo = process.env.DEMO_MODE !== "false";
 
   return (
     <div className="space-y-6">
       <AutoRefresh ms={3000} />
-      <PageHeader title="Demo Finance Partner" subtitle={demo ? "Demo mode: loans within limit auto-approve after ~2 s and disbursements to Rihla complete after ~3 s. Use the buttons to act manually." : "Approve loans and disburse the freight to Rihla after delivery."} actions={<SimulatedBadge />} />
+      <PageHeader title="Demo Finance Partner" subtitle="Simulated partner: loans within limit approve after ~2 s and disbursements to Rihla complete after ~3 s. Use the buttons to act manually." actions={<SimulatedBadge />} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Loans outstanding" value={fmtByCcy(p.outstanding.byCurrency)} sub={`${p.outstanding.count} loans`} />

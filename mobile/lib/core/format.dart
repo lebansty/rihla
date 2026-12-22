@@ -170,3 +170,14 @@ String joinPhone(String dial, String local) {
 }
 
 final emailRe = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
+/// Optional cargo size and piece count from a load, e.g. "4 × 2.2 × 1.8 m · 24 pieces"; null when none were given.
+String? cargoText(Map load) {
+  String f(Object? v) => v == null ? '?' : ((v as num) == v.roundToDouble() ? '${v.toInt()}' : '${(v * 100).round() / 100}');
+  final dims = [load['lengthM'], load['widthM'], load['heightM']];
+  final parts = <String>[
+    if (dims.any((d) => d != null)) '${dims.map(f).join(' × ')} m (L × W × H)',
+    if (load['pieces'] != null) '${load['pieces']} piece${load['pieces'] == 1 ? '' : 's'}',
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}

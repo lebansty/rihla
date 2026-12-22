@@ -1,11 +1,11 @@
 /**
- * The 5-minute investor demo script (README §Demo script), end to end:
- * investor view → agency posts a Pay Later load → driver accepts → loan approved, credit drops →
+ * The main flow end to end, on the seeded test data (`npm run seed` first; the server needs TEST_OTP_CODE=123456):
+ * agency posts a Pay Later load → driver accepts → loan approved, credit drops →
  * pickup OTP + photo (nothing paid yet) → simulated GPS replay → delivery OTP + POD → agency confirms →
  * finance partner disburses to Rihla → Rihla pays the driver 100% → agency repays → admin verification, live map
- * and payments ledger. Then: Direct load + driver bidding, Tabby (mock checkout) and a vehicle change request.
+ * and payments ledger. Then: Direct load + driver bidding and a vehicle change request.
  */
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import path from "path";
 import fs from "fs";
 import os from "os";
@@ -16,34 +16,31 @@ fs.writeFileSync(PHOTO, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 
 const money = (s: string | null) => Number((s ?? "").replace(/[^\d.]/g, ""));
 
-async function demoLogin(page: Page, who: "agency" | "driver" | "admin" | "lender" | "agency-uae" | "driver-uae") {
-  await page.goto("/login");
-  await page.getByTestId(`demo-login-${who}`).click();
-  await page.waitForURL(new RegExp(`/${who.replace("-uae", "")}`));
+/** Seeded test accounts (prisma/seed.ts). */
+const PHONES = { agency: "+919000000001", driver: "+919000000002", admin: "+919000000099" } as const;
+const TEST_CODE = "123456";
+
+/** Log in by phone + code through the API (the page's cookies are shared with page.request). */
+async function apiLogin(req: APIRequestContext, who: keyof typeof PHONES): Promise<string> {
+  const sent = await req.post("/api/auth/otp", { data: { phone: PHONES[who], purpose: "LOGIN" } });
+  expect(sent.ok(), await sent.text()).toBeTruthy();
+  const res = await req.post("/api/auth/login", { data: { phone: PHONES[who], otp: TEST_CODE } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return ((await res.json()) as { redirect: string }).redirect;
+}
+
+async function login(page: Page, who: keyof typeof PHONES) {
+  await page.goto(await apiLogin(page.request, who));
 }
 
 test.describe.configure({ mode: "serial" });
 
-test("investor demo script works end to end", async ({ browser, request }) => {
-  // Fresh demo data
-  const admin0 = await request.post("/api/auth/demo-login", { data: { userId: "usr_demo_admin" } });
-  expect(admin0.ok()).toBeTruthy();
-  const reset = await request.post("/api/admin/reset");
-  expect(reset.ok(), await reset.text()).toBeTruthy();
-
-  // 1. Investor dashboard (public in demo mode)
-  const pub = await browser.newPage();
-  await pub.goto("/investor");
-  await expect(pub.getByText("Total trips")).toBeVisible();
-  await expect(pub.getByText("Demo data")).toBeVisible();
-  await expect(pub.getByTestId("investor-stats")).toContainText(/\d/);
-  await pub.close();
-
+test("main flow works end to end", async ({ browser }) => {
   // 2. Agency posts a Mumbai → Pune load with Pay Later (30 days) and accepts the key facts with OTP
   const agencyCtx: BrowserContext = await browser.newContext();
   const agency = await agencyCtx.newPage();
   agency.on("dialog", (d) => d.accept());
-  await demoLogin(agency, "agency");
+  await login(agency, "agency");
   const availableBefore = money(await agency.getByTestId("credit-available").textContent());
   expect(availableBefore).toBeGreaterThan(28000);
 
@@ -55,6 +52,9 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   await agency.getByLabel("Goods type").fill("FMCG cartons (demo)");
   await agency.getByLabel("Weight (tonnes)").fill("9");
   await agency.getByLabel("Vehicle needed").selectOption("T10_OPEN");
+  await agency.getByTestId("dim-lengthM").fill("6");
+  await agency.getByTestId("dim-pieces").fill("120");
+  await expect(agency.getByTestId("delivery-otp-on")).toHaveAttribute("aria-checked", "true");
   await agency.getByLabel(/Price offered/).fill("28000");
   await agency.getByTestId("method-paylater").click();
   await agency.getByRole("button", { name: "30 days" }).click();
@@ -72,7 +72,7 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   // 3. Driver (phone-sized, with GPS) accepts the load
   const driverCtx = await browser.newContext({ viewport: { width: 360, height: 780 }, geolocation: { latitude: 19.2967, longitude: 73.0631 }, permissions: ["geolocation"], isMobile: true, hasTouch: true });
   const driver = await driverCtx.newPage();
-  await demoLogin(driver, "driver");
+  await login(driver, "driver");
   await driver.bringToFront();
   await driver.goto("/driver/loads");
   const card = driver.locator(`[data-testid=load-card][data-load-id="${loadId}"]`);
@@ -110,16 +110,13 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   await driver.bringToFront();
   await driver.goto(`/driver/trips/${tripId}`);
 
-  // 6. Start trip + Simulate trip → agency map shows the truck moving with an updating ETA
+  // 6. Start trip → the phone shares GPS → agency tracking shows the truck with an ETA
   await driver.bringToFront();
   await driver.getByTestId("start-trip").click();
   await expect(driver.getByTestId("sharing-indicator")).toBeVisible();
-  await driver.getByTestId("simulate-trip").click();
   await agency.bringToFront();
   await agency.goto(`/agency/loads/${loadId}`);
-  await expect(agency.getByText("Simulated GPS")).toBeVisible({ timeout: 30_000 });
-  const eta1 = await agency.getByTestId("track-eta").textContent();
-  await expect.poll(async () => agency.getByTestId("track-eta").textContent(), { timeout: 30_000 }).not.toBe(eta1);
+  await expect(agency.getByTestId("track-eta")).not.toHaveText("—", { timeout: 30_000 });
   const deliveryOtp = (await agency.getByTestId("delivery-otp").textContent())!.trim();
 
   // 7. Driver: arrived at drop → POD photo → delivery OTP; agency confirms; the partner disburses the freight to
@@ -138,6 +135,15 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   await agency.reload();
   await agency.getByTestId("confirm-delivery").click();
   await expect(agency.getByTestId("payment-card")).toContainText(/Driver payment · ₹28,000[\s\S]*Paid/, { timeout: 30_000 });
+  // Agency rates the driver; the driver rates the agency
+  await agency.getByTestId("trip-review").getByTestId("star-5").click();
+  await agency.getByTestId("trip-review").getByTestId("submit-review").click();
+  await expect(agency.getByTestId("trip-review")).not.toContainText("Send review");
+  await driver.bringToFront();
+  await driver.goto(`/driver/trips/${tripId}`);
+  await driver.getByTestId("trip-review").getByTestId("star-4").click();
+  await driver.getByTestId("trip-review").getByTestId("submit-review").click();
+  await expect(driver.getByTestId("trip-review")).toContainText("Their review of you");
   await driver.bringToFront();
   await driver.goto("/driver/earnings");
   await expect(driver.locator(`[data-trip-id="${tripId}"]`).getByTestId("earning-payment")).toContainText(/₹28,000[\s\S]*Paid by Rihla[\s\S]*RIH-UTR-\d{6}/, { timeout: 30_000 });
@@ -156,7 +162,7 @@ test("investor demo script works end to end", async ({ browser, request }) => {
   // 9. Admin: verification queue with document preview, live map, payments ledger
   const adminCtx = await browser.newContext();
   const admin = await adminCtx.newPage();
-  await demoLogin(admin, "admin");
+  await login(admin, "admin");
   const pendingDriver = admin.getByTestId("verify-driver").filter({ hasText: "Vikram Joshi" });
   await expect(pendingDriver).toBeVisible();
   await pendingDriver.getByTestId("doc-thumb").first().click();
@@ -195,7 +201,7 @@ const LOAD = (vehicleType: string, price: number, paymentMethod: string, extra: 
 test("Direct load: agency pays Rihla, driver bids lower, agency awards, difference refunded", async ({ browser }) => {
   const agencyCtx = await browser.newContext();
   const agency = await agencyCtx.newPage();
-  await demoLogin(agency, "agency");
+  await login(agency, "agency");
   const posted = await agency.request.post("/api/loads", { data: LOAD("T10_OPEN", 20000, "DIRECT") });
   expect(posted.ok(), await posted.text()).toBeTruthy();
   const { loadId } = (await posted.json()) as { loadId: string };
@@ -204,7 +210,7 @@ test("Direct load: agency pays Rihla, driver bids lower, agency awards, differen
 
   const driverCtx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
   const driver = await driverCtx.newPage();
-  await demoLogin(driver, "driver");
+  await login(driver, "driver");
   await driver.goto("/driver/loads");
   const card = driver.locator(`[data-testid=load-card][data-load-id="${loadId}"]`);
   await card.getByTestId("place-bid").click();
@@ -229,50 +235,10 @@ test("Direct load: agency pays Rihla, driver bids lower, agency awards, differen
   await Promise.all([agencyCtx.close(), driverCtx.close()]);
 });
 
-test("Tabby (mock checkout): decline, retry, approve, then capture when the driver accepts", async ({ browser }) => {
-  const ctx = await browser.newContext();
-  const agency = await ctx.newPage();
-  await demoLogin(agency, "agency-uae");
-  await agency.goto("/agency/post");
-  await agency.getByTestId("lane-dubai").click();
-  await expect(agency.getByTestId("route-summary")).toContainText("km", { timeout: 30_000 });
-  await agency.getByLabel("Goods type").fill("Retail stock (e2e)");
-  await agency.getByLabel("Weight (tonnes)").fill("12");
-  await agency.getByLabel("Vehicle needed").selectOption("FT40_CONTAINER_TRAILER");
-  await agency.getByLabel(/Price offered/).fill("1500");
-  await agency.getByTestId("method-tabby").click();
-  await agency.getByLabel(/Your email/).fill("otp.success@tabby.ai");
-  await agency.getByTestId("submit-load").click();
-
-  await agency.waitForURL(/\/mock-bnpl\//);
-  await expect(agency.getByText("Mock BNPL checkout — test only, not Tabby")).toBeVisible();
-  await expect(agency.getByTestId("mock-amount")).toContainText("1,500");
-  await agency.getByTestId("mock-reject").click();
-  await agency.waitForURL(/\/agency\/loads\/[a-z0-9]+\?tabby=failure/);
-  const loadId = new URL(agency.url()).pathname.split("/").pop()!;
-  await expect(agency.getByTestId("awaiting-tabby")).toBeVisible();
-
-  await agency.getByTestId("tabby-retry").click();
-  await agency.waitForURL(/\/mock-bnpl\//);
-  await agency.getByTestId("mock-approve").click();
-  await agency.waitForURL(/tabby=authorized/);
-  await expect(agency.getByText("Tabby approved the payment")).toBeVisible();
-  await expect(agency.getByTestId("collections")).toContainText("Authorized");
-
-  const driverCtx = await browser.newContext();
-  const driver = await driverCtx.newPage();
-  await demoLogin(driver, "driver-uae");
-  const accepted = await driver.request.post(`/api/loads/${loadId}/accept`);
-  expect(accepted.ok(), await accepted.text()).toBeTruthy();
-  await agency.reload();
-  await expect(agency.getByTestId("collections")).toContainText(/Tabby[\s\S]*Received by Rihla/, { timeout: 15_000 });
-  await Promise.all([ctx.close(), driverCtx.close()]);
-});
-
 test("driver vehicle change needs a new RC document and admin approval", async ({ browser }) => {
   const driverCtx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
   const driver = await driverCtx.newPage();
-  await demoLogin(driver, "driver");
+  await login(driver, "driver");
   await driver.goto("/driver/profile");
   await expect(driver.getByTestId("vehicle-card")).toContainText("10 ton");
   await driver.getByRole("button", { name: "Request a vehicle change" }).click();
@@ -284,7 +250,7 @@ test("driver vehicle change needs a new RC document and admin approval", async (
 
   const adminCtx = await browser.newContext();
   const admin = await adminCtx.newPage();
-  await demoLogin(admin, "admin");
+  await login(admin, "admin");
   const req = admin.getByTestId("vehicle-change-request").filter({ hasText: "Arjun Rao" });
   await expect(req).toContainText("MH12ZZ9999");
   await req.getByTestId("approve-vehicle-change").click();
@@ -298,17 +264,17 @@ test("driver vehicle change needs a new RC document and admin approval", async (
 
 test("server enforces authorization", async ({ request, playwright }) => {
   // Driver cannot hit agency/admin endpoints
-  await request.post("/api/auth/demo-login", { data: { userId: "usr_demo_driver" } });
-  expect((await request.post("/api/admin/reset")).status()).toBe(403);
+  await apiLogin(request, "driver");
+  expect((await request.get("/api/admin/fleet")).status()).toBe(403);
   expect((await request.post("/api/loads", { data: {} })).status()).toBe(403);
   expect((await request.post("/api/credit/repay", { data: { drawdownId: "x" } })).status()).toBe(403);
   // Agency cannot read another agency's trip tracking
   const other = await playwright.request.newContext({ baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000" });
-  await other.post("/api/auth/demo-login", { data: { userId: "usr_demo_admin" } });
+  await apiLogin(other, "admin");
   const trips = await (await other.get("/api/admin/fleet")).json();
   const foreign = (trips.trucks as { tripId: string; agency: string }[]).find((t) => !t.agency.startsWith("Saffron"));
   expect(foreign).toBeTruthy();
-  await request.post("/api/auth/demo-login", { data: { userId: "usr_demo_agency" } });
+  await apiLogin(request, "agency");
   expect((await request.get(`/api/trips/${foreign!.tripId}/track`)).status()).toBe(403);
   // Anonymous users get 401
   const anon = await playwright.request.newContext({ baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000" });

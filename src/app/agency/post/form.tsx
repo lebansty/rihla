@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Banknote, CalendarClock, Clock, MapPin, Route as RouteIcon, Search, Wallet } from "lucide-react";
+import { Banknote, Clock, FileCheck2, KeyRound, MapPin, Route as RouteIcon, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, Card, CardContent, CardHeader, CardTitle, Field, Input, Label } from "@/components/ui/primitives";
 import { OtpInput } from "@/components/forms";
@@ -59,17 +59,45 @@ function openPicker(e: React.MouseEvent<HTMLInputElement>) {
   }
 }
 
-function PlaceSearch({ label, value, onPick, countryCode, testId }: { label: string; value: Place | null; onPick: (p: Place) => void; countryCode: string; testId: string }) {
+/**
+ * Pickup / drop field: type to search, pick a result, and the chosen address sits inside the field.
+ * The pin button inside the field switches the map below to set this point by tapping.
+ */
+function PlaceField({
+  label,
+  marker,
+  value,
+  onPick,
+  onClear,
+  onPinMode,
+  pinActive,
+  countryCode,
+  testId,
+}: {
+  label: string;
+  marker: "A" | "B";
+  value: Place | null;
+  onPick: (p: Place) => void;
+  onClear: () => void;
+  onPinMode: () => void;
+  pinActive: boolean;
+  countryCode: string;
+  testId: string;
+}) {
   const [q, setQ] = useState("");
+  const [editing, setEditing] = useState(false);
   const [results, setResults] = useState<{ label: string; lat: number; lng: number }[]>([]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const [searched, setSearched] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current);
-    if (q.trim().length < 3) {
+    if (!editing || q.trim().length < 3) {
       setResults([]);
+      setSearched(false);
       return;
     }
     // Debounced; the server additionally throttles Nominatim to 1 request/second.
@@ -84,47 +112,97 @@ function PlaceSearch({ label, value, onPick, countryCode, testId }: { label: str
         setResults([]);
       } finally {
         setBusy(false);
+        setSearched(true);
       }
     }, 700);
-  }, [q, countryCode]);
+  }, [q, countryCode, editing]);
+
+  const shown = editing ? q : (value?.address ?? "");
 
   return (
     <div className="relative flex flex-col gap-1.5">
-      <Label>{label}</Label>
+      <Label htmlFor={testId}>{label}</Label>
       <div className="relative">
-        <Search className="pointer-events-none absolute start-3 top-3.5 size-4 text-slate-400" />
-        <Input className="ps-9" placeholder="Search address or area (min 3 letters)…" value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => results.length && setOpen(true)} data-testid={testId} />
-        {busy && <span className="absolute end-3 top-3.5 size-4 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />}
+        <span className={cn("pointer-events-none absolute start-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-xs font-bold text-white", marker === "A" ? "bg-emerald-600" : "bg-red-600")}>{marker}</span>
+        <Input
+          ref={input}
+          id={testId}
+          className={cn("h-12 pe-24 ps-11", value && !editing && "font-medium text-navy-900")}
+          placeholder="Search address or area (min 3 letters)…"
+          value={shown}
+          title={value?.address}
+          autoComplete="off"
+          onChange={(e) => {
+            setEditing(true);
+            setQ(e.target.value);
+          }}
+          onFocus={() => {
+            setEditing(true);
+            setQ("");
+            if (results.length) setOpen(true);
+          }}
+          // Delay so a click on a result lands before the list closes.
+          onBlur={() => setTimeout(() => {
+            setEditing(false);
+            setOpen(false);
+          }, 150)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") input.current?.blur();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (results[0]) {
+                onPick({ address: results[0].label, lat: results[0].lat, lng: results[0].lng });
+                input.current?.blur();
+              }
+            }
+          }}
+          data-testid={testId}
+        />
+        <div className="absolute end-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+          {busy && <span className="me-1 size-4 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />}
+          {value && !editing && (
+            <button type="button" className="flex size-9 items-center justify-center rounded-md text-slate-400 hover:bg-navy-50 hover:text-navy-900" aria-label={`Clear ${label.toLowerCase()}`} onClick={onClear}>
+              <X className="size-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={cn("flex size-9 items-center justify-center rounded-md hover:bg-navy-50", pinActive ? "bg-navy-900 text-white hover:bg-navy-800" : "text-brand-600")}
+            aria-label={`Pick ${label.toLowerCase()} on the map`}
+            title="Pick on the map"
+            onClick={onPinMode}
+          >
+            <MapPin className="size-4" />
+          </button>
+        </div>
       </div>
-      {open && results.length > 0 && (
+      {open && editing && (results.length > 0 || (searched && !busy)) && (
         <ul className="absolute top-full z-[600] mt-1 max-h-64 w-full overflow-auto rounded-lg border border-navy-100 bg-white shadow-lg">
           {results.map((r) => (
             <li key={`${r.lat},${r.lng}`}>
               <button
                 type="button"
-                className="w-full px-3 py-2 text-start text-sm hover:bg-brand-50"
-                onClick={() => {
+                className="flex w-full items-start gap-2 px-3 py-2 text-start text-sm hover:bg-brand-50"
+                // mousedown fires before the input's blur
+                onMouseDown={(e) => {
+                  e.preventDefault();
                   onPick({ address: r.label, lat: r.lat, lng: r.lng });
-                  setQ("");
                   setOpen(false);
+                  input.current?.blur();
                 }}
               >
-                {r.label}
+                <MapPin className="mt-0.5 size-3.5 shrink-0 text-slate-400" /> {r.label}
               </button>
             </li>
           ))}
+          {results.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">No places found. Try a nearby town or landmark, or pick it on the map.</li>}
         </ul>
-      )}
-      {value && (
-        <p className="flex items-start gap-1 text-xs text-slate-600">
-          <MapPin className="mt-0.5 size-3 shrink-0 text-brand-600" /> {value.address}
-        </p>
       )}
     </div>
   );
 }
 
-export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { currency: string; countryCode: string; demo: boolean; credit: { bookableMinor: number; availableMinor: number; allowedTenors: number[] } | null; tabby: { enabled: boolean; email: string | null; mock: boolean } }) {
+export function PostLoadForm({ currency, countryCode, credit }: { currency: string; countryCode: string; credit: { bookableMinor: number; availableMinor: number; allowedTenors: number[] } | null }) {
   const router = useRouter();
   const tomorrow = useMemo(() => {
     const d = new Date(Date.now() + 86_400_000);
@@ -140,11 +218,12 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
   const [end, setEnd] = useState(localInput(new Date(tomorrow.getTime() + 3 * 3600_000)));
   const [goodsType, setGoodsType] = useState("");
   const [weight, setWeight] = useState("");
+  const [dims, setDims] = useState({ lengthM: "", widthM: "", heightM: "", pieces: "" });
+  const [deliveryOtpRequired, setDeliveryOtpRequired] = useState(true);
   const [vehicleType, setVehicleType] = useState("");
   const [price, setPrice] = useState("");
   const canPayLater = !!credit && credit.bookableMinor > 0;
-  const [method, setMethod] = useState<"PAY_LATER" | "DIRECT" | "TABBY">(canPayLater ? "PAY_LATER" : "DIRECT");
-  const [email, setEmail] = useState(tabby.email ?? "");
+  const [method, setMethod] = useState<"PAY_LATER" | "DIRECT">(canPayLater ? "PAY_LATER" : "DIRECT");
   const [tenor, setTenor] = useState<number>(credit?.allowedTenors[0] ?? 30);
   const [facts, setFacts] = useState<KeyFacts | null>(null);
   const [otpSent, setOtpSent] = useState<string | null>(null);
@@ -155,21 +234,37 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
   const priceMinor = price ? toMinor(Number(price), currency as Currency) : 0;
   const overLimit = method === "PAY_LATER" && !!credit && priceMinor > credit.bookableMinor;
 
+  // Depends on the coordinates only: a pinned point getting its address later must not fetch the route again.
+  const [pLat, pLng, dLat, dLng] = [pickup?.lat, pickup?.lng, drop?.lat, drop?.lng];
   useEffect(() => {
-    if (!pickup || !drop) {
+    if (pLat == null || pLng == null || dLat == null || dLng == null) {
       setRoute(null);
       return;
     }
     let live = true;
     setRouteBusy(true);
-    api<RouteInfo>(`/api/geo/route?from=${pickup.lat},${pickup.lng}&to=${drop.lat},${drop.lng}`)
+    api<RouteInfo>(`/api/geo/route?from=${pLat},${pLng}&to=${dLat},${dLng}`)
       .then((r) => live && setRoute(r))
       .catch(() => live && setRoute(null))
       .finally(() => live && setRouteBusy(false));
     return () => {
       live = false;
     };
-  }, [pickup, drop]);
+  }, [pLat, pLng, dLat, dLng]);
+
+  /** Map tap: set the point right away, then replace the coordinates with the street address. */
+  async function pinAt(which: "pickup" | "drop", lat: number, lng: number) {
+    const set = which === "pickup" ? setPickup : setDrop;
+    set({ address: `Pinned location (${lat.toFixed(4)}, ${lng.toFixed(4)})`, lat, lng });
+    try {
+      const r = await api<{ label: string }>(`/api/geo/reverse?lat=${lat}&lng=${lng}`);
+      set((cur) => (cur && cur.lat === lat && cur.lng === lng ? { ...cur, address: r.label } : cur));
+    } catch {
+      // Keep the coordinates as the address.
+    }
+  }
+
+  const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
 
   useEffect(() => setFacts(null), [price, tenor, method, start]);
 
@@ -181,11 +276,15 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
       pickupWindowEnd: new Date(end).toISOString(),
       goodsType,
       weightTonnes: Number(weight),
+      lengthM: num(dims.lengthM),
+      widthM: num(dims.widthM),
+      heightM: num(dims.heightM),
+      pieces: num(dims.pieces),
+      deliveryOtpRequired,
       vehicleType,
       price: Number(price),
       paymentMethod: method,
       tenorDays: method === "PAY_LATER" ? tenor : undefined,
-      buyerEmail: method === "TABBY" ? email.trim() : undefined,
       ...extra,
     };
   }
@@ -196,7 +295,12 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
     if (!(Number(weight) > 0)) return "Enter the weight in tonnes";
     if (!vehicleType) return "Choose the vehicle you need";
     if (Number(weight) > (capacityFor(vehicleType) ?? Infinity)) return `A ${vehicleLabel(vehicleType)} carries up to ${capacityFor(vehicleType)} t. Choose a bigger vehicle or lower the weight.`;
-    if (method === "TABBY" && !/^\S+@\S+\.\S+$/.test(email.trim())) return "Tabby needs your email address";
+    for (const [k, label] of [["lengthM", "Length"], ["widthM", "Width"], ["heightM", "Height"]] as const) {
+      const v = num(dims[k]);
+      if (v !== undefined && !(v > 0 && v <= 30)) return `${label} must be between 0 and 30 m`;
+    }
+    const pcs = num(dims.pieces);
+    if (pcs !== undefined && !(Number.isInteger(pcs) && pcs > 0)) return "Number of pieces must be a whole number";
     if (!(Number(price) > 0)) return "Enter the price offered";
     if (new Date(end) <= new Date(start)) return "Pickup window end must be after the start";
     if (overLimit) return "The price is more than your available Pay Later credit";
@@ -216,14 +320,9 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
         setBusy(false);
         return;
       }
-      const res = await api<{ redirect: string; loadId: string; tabbyRejection: string | null }>("/api/loads", { json: payload(method === "PAY_LATER" ? { keyFactsOtp: otp } : {}) });
-      if (!/^https?:\/\//.test(res.redirect)) toast.success(res.tabbyRejection ? "Load saved · Tabby did not approve" : "Load posted · drivers can see it now");
-      if (/^https?:\/\//.test(res.redirect)) {
-        // Tabby's hosted checkout (or the local mock page): full page navigation.
-        window.location.assign(res.redirect);
-        return;
-      }
-      router.push(res.tabbyRejection ? `/agency/loads/${res.loadId}?tabby=rejected` : res.redirect);
+      const res = await api<{ redirect: string; loadId: string }>("/api/loads", { json: payload(method === "PAY_LATER" ? { keyFactsOtp: otp } : {}) });
+      toast.success("Load posted · drivers can see it now");
+      router.push(res.redirect);
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -270,29 +369,21 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
                 ))}
               </div>
             )}
-            <PlaceSearch label="Pickup location" value={pickup} onPick={setPickup} countryCode={countryCode} testId="pickup-search" />
-            <PlaceSearch label="Drop location" value={drop} onPick={setDrop} countryCode={countryCode} testId="drop-search" />
+            <PlaceField label="Pickup location" marker="A" value={pickup} onPick={setPickup} onClear={() => setPickup(null)} onPinMode={() => { setPinMode("pickup"); document.getElementById("post-map")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} pinActive={pinMode === "pickup"} countryCode={countryCode} testId="pickup-search" />
+            <PlaceField label="Drop location" marker="B" value={drop} onPick={setDrop} onClear={() => setDrop(null)} onPinMode={() => { setPinMode("drop"); document.getElementById("post-map")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} pinActive={pinMode === "drop"} countryCode={countryCode} testId="drop-search" />
             <div>
-              <div className="mb-2 flex items-center gap-2 text-xs">
-                <span className="text-slate-500">Or tap the map to set:</span>
-                {(["pickup", "drop"] as const).map((m) => (
-                  <button key={m} type="button" onClick={() => setPinMode(m)} className={cn("rounded-full px-3 py-1 font-semibold", pinMode === m ? "bg-navy-900 text-white" : "bg-navy-50 text-navy-700")}>
-                    {m === "pickup" ? "A · Pickup" : "B · Drop"}
-                  </button>
-                ))}
-              </div>
-              <div className="overflow-hidden rounded-lg border border-navy-100">
+              <p className="mb-2 text-xs text-slate-500">
+                Or tap the map to set the <span className="font-semibold text-navy-900">{pinMode === "pickup" ? "A · pickup" : "B · drop"}</span> point. Use the pin in a field to switch.
+              </p>
+              <div className="overflow-hidden rounded-lg border border-navy-100" id="post-map">
                 <PickerMap
                   pickup={pickup ? [pickup.lat, pickup.lng] : null}
                   drop={drop ? [drop.lat, drop.lng] : null}
                   route={route?.geometry ?? []}
                   height={320}
                   onPick={([lat, lng]) => {
-                    const p = { address: `Pinned location (${lat.toFixed(4)}, ${lng.toFixed(4)})`, lat, lng };
-                    if (pinMode === "pickup") {
-                      setPickup(p);
-                      setPinMode("drop");
-                    } else setDrop(p);
+                    void pinAt(pinMode, lat, lng);
+                    if (pinMode === "pickup") setPinMode("drop");
                   }}
                 />
               </div>
@@ -342,9 +433,55 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
                 <VehicleTypeSelect id="truck" value={vehicleType} onChange={setVehicleType} testId="vehicle-type" />
               </Field>
             </div>
+            <fieldset className="grid gap-2 rounded-lg border border-navy-100 p-3">
+              <legend className="px-1 text-sm font-medium">
+                Cargo size <span className="font-normal text-slate-500">(optional)</span>
+              </legend>
+              <div className="grid grid-cols-3 gap-2">
+                {([["lengthM", "Length"], ["widthM", "Width"], ["heightM", "Height"]] as const).map(([k, l]) => (
+                  <Field key={k} label={`${l} (m)`} htmlFor={k}>
+                    <Input id={k} type="number" inputMode="decimal" min="0.01" max="30" step="0.01" value={dims[k]} onChange={(e) => setDims({ ...dims, [k]: e.target.value })} data-testid={`dim-${k}`} />
+                  </Field>
+                ))}
+              </div>
+              <Field label="Number of pieces / packages" htmlFor="pieces">
+                <Input id="pieces" type="number" inputMode="numeric" min="1" step="1" placeholder="e.g. 24" value={dims.pieces} onChange={(e) => setDims({ ...dims, pieces: e.target.value })} data-testid="dim-pieces" />
+              </Field>
+              <p className="text-xs text-slate-500">Helps drivers check the load fits their vehicle.</p>
+            </fieldset>
             <Field label={`Price offered (${currency})`} htmlFor="price" required>
               <Input id="price" type="number" inputMode="numeric" min="1" step="1" value={price} onChange={(e) => setPrice(e.target.value)} />
             </Field>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Delivery check</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3" role="radiogroup" aria-label="Delivery check">
+            {(
+              [
+                [true, KeyRound, "Delivery code", "Recommended. You give the receiver a 4-digit code; the driver enters it with the proof of delivery photo.", "delivery-otp-on"],
+                [false, FileCheck2, "No code", "The driver completes delivery with a photo of the signed delivery note only. You still confirm delivery before Rihla pays the driver.", "delivery-otp-off"],
+              ] as const
+            ).map(([on, Icon, title, sub, testId]) => (
+              <button
+                key={title}
+                type="button"
+                role="radio"
+                aria-checked={deliveryOtpRequired === on}
+                onClick={() => setDeliveryOtpRequired(on)}
+                className={cn("flex items-start gap-3 rounded-lg border-2 p-3 text-start", deliveryOtpRequired === on ? "border-brand-500 bg-brand-50/50" : "border-navy-100")}
+                data-testid={testId}
+              >
+                <Icon className="mt-0.5 size-5 text-brand-600" />
+                <span>
+                  <span className="block font-semibold">{title}</span>
+                  <span className="block text-xs text-slate-600">{sub}</span>
+                </span>
+              </button>
+            ))}
           </CardContent>
         </Card>
 
@@ -392,22 +529,6 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
                 <span className="block text-xs text-slate-600">You pay the freight to Rihla when you post (simulated). Rihla holds it and pays the driver after delivery. Cancel before pickup for a full refund.</span>
               </span>
             </button>
-            {tabby.enabled && (
-              <button type="button" onClick={() => setMethod("TABBY")} className={cn("flex items-start gap-3 rounded-lg border-2 p-3 text-start", method === "TABBY" ? "border-brand-500 bg-brand-50/50" : "border-navy-100")} data-testid="method-tabby">
-                <CalendarClock className="mt-0.5 size-5 text-navy-600" />
-                <span>
-                  <span className="block font-semibold">
-                    Pay with Tabby <span className="ms-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">{tabby.mock ? "mock checkout" : "Tabby sandbox"}</span>
-                  </span>
-                  <span className="block text-xs text-slate-600">Split the freight into 4 payments with Tabby. Tabby pays Rihla when a driver takes the load; Rihla pays the driver after delivery.</span>
-                </span>
-              </button>
-            )}
-            {method === "TABBY" && (
-              <Field label="Your email (Tabby sends the payment plan here)" htmlFor="buyerEmail" required>
-                <Input id="buyerEmail" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} placeholder={tabby.mock ? "you@company.com" : "otp.success@tabby.ai"} />
-              </Field>
-            )}
             {overLimit && <Alert tone="warn">This price is more than your available Pay Later credit. Lower the price or choose &quot;Pay Rihla now&quot;.</Alert>}
           </CardContent>
         </Card>
@@ -444,7 +565,6 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
                 <div className="space-y-2">
                   <Label htmlFor="kf-otp">Enter the code sent to {otpSent}</Label>
                   <OtpInput id="kf-otp" value={otp} onChange={setOtp} autoFocus />
-                  {demo && <p className="text-xs text-amber-800">Demo mode: the code is 123456</p>}
                 </div>
               )}
             </CardContent>
@@ -453,7 +573,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
 
         {error && <Alert tone="error">{error}</Alert>}
         <Button type="submit" size="xl" variant={method === "PAY_LATER" && facts ? "brand" : "default"} loading={busy} disabled={(method === "PAY_LATER" && !!facts && otp.length !== 6) || overLimit} data-testid="submit-load">
-          {method === "PAY_LATER" ? (facts ? "Accept key facts & post load" : "Review key facts") : method === "TABBY" ? "Continue to Tabby" : "Pay Rihla & post load"}
+          {method === "PAY_LATER" ? (facts ? "Accept key facts & post load" : "Review key facts") : "Pay Rihla & post load"}
         </Button>
       </div>
     </form>

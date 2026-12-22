@@ -1,6 +1,6 @@
-# Rihla investor demo — production image (linux/amd64).
+# Rihla — production image (linux/amd64).
 # A full Node runtime is kept (not Next "standalone") so the container can run
-# `prisma migrate deploy` and the demo seed on start; dev-only packages and the
+# `prisma migrate deploy` on start; dev-only packages and the
 # Next build cache are stripped to keep the image small.
 
 FROM node:26-alpine AS deps
@@ -33,7 +33,7 @@ COPY --from=build --chown=node:node /app/.next ./.next
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/prisma ./prisma
 COPY --from=build --chown=node:node /app/src ./src
-# /app itself must be writable: the seed / "Reset demo" deletes and recreates .uploads.
+# /app itself must be writable: local-disk uploads go to .uploads when no S3/R2 is set.
 RUN mkdir -p /app/.uploads && chown node:node /app /app/.uploads
 # Set late so a new commit does not invalidate the cached layers above.
 ARG GIT_SHA=dev
@@ -41,5 +41,5 @@ ENV GIT_SHA=$GIT_SHA
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/sbin/tini", "--"]
-# Apply migrations, seed demo data on first boot (no-op if data exists), then serve.
-CMD ["sh", "-c", "npx prisma migrate deploy && npm run seed:if-empty && npm start"]
+# Apply migrations, then serve. No test data is ever seeded on the server.
+CMD ["sh", "-c", "npx prisma migrate deploy && npm start"]

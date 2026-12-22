@@ -5,21 +5,24 @@ import { Alert, Field, Input } from "@/components/ui/primitives";
 import { FileUpload, PhoneInput, phoneValue } from "@/components/forms";
 import { agencyRegistrationSchema } from "@/modules/identity/schemas";
 import { OtpStep, useRegistration } from "../register-shell";
+import { ClearingAgentsInput, type AgentRow } from "@/components/clearing-agents";
 
 const FILE_LABELS = { vatCert: "VAT certificate", regCert: "Company registration certificate" };
 
-export function AgencyForm({ demo }: { demo: boolean }) {
+export function AgencyForm() {
   const r = useRegistration({ schema: agencyRegistrationSchema, endpoint: "/api/register/agency" });
   const [v, setV] = useState({ companyName: "", vatNumber: "", companyRegNumber: "", contactName: "" });
   const [phone, setPhone] = useState({ dial: "+91", local: "" });
   const [email, setEmail] = useState("");
   const [companyPhone, setCompanyPhone] = useState({ dial: "+91", local: "" });
   const [files, setFiles] = useState<{ vatCert: File | null; regCert: File | null }>({ vatCert: null, regCert: null });
+  const [agents, setAgents] = useState<AgentRow[]>([]);
 
+  const agentList = () => agents.map((a) => ({ name: a.name ?? undefined, phone: a.phone }));
   const fields = () => ({ ...v, contactName: v.contactName || undefined, phone: phoneValue(phone), companyPhone: phoneValue(companyPhone), email: email.trim() || undefined });
 
   if (r.step === "otp") {
-    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} demo={demo} sentTo={r.sentTo} onBack={() => r.setStep("form")} onSubmit={() => r.submit(fields(), files)} />;
+    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} sentTo={r.sentTo} onBack={() => r.setStep("form")} onSubmit={() => r.submit({ ...fields(), clearingAgents: agents.length ? JSON.stringify(agentList()) : undefined }, files)} />;
   }
 
   return (
@@ -28,7 +31,7 @@ export function AgencyForm({ demo }: { demo: boolean }) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        const data = r.validate(fields(), files, FILE_LABELS);
+        const data = r.validate({ ...fields(), clearingAgents: agentList() }, files, FILE_LABELS);
         if (data) void r.sendOtp(phoneValue(phone), email.trim());
       }}
     >
@@ -56,6 +59,14 @@ export function AgencyForm({ demo }: { demo: boolean }) {
         <Field label="Company phone" htmlFor="cphone" required error={r.errors.companyPhone}>
           <PhoneInput id="cphone" value={companyPhone} onChange={setCompanyPhone} />
         </Field>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <p className="text-sm font-medium">
+          Clearing agents <span className="font-normal text-slate-500">(optional)</span>
+        </p>
+        <p className="text-xs text-slate-500">Customs clearing agents you work with. Add as many as you need; you can change them later in your profile.</p>
+        <ClearingAgentsInput value={agents} onChange={setAgents} defaultDial={phone.dial} />
+        {r.errors.clearingAgents && <p className="text-sm text-red-600">{r.errors.clearingAgents}</p>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <FileUpload label="VAT certificate" required value={files.vatCert} onChange={(f) => setFiles({ ...files, vatCert: f })} error={r.errors.vatCert} />

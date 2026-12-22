@@ -18,13 +18,7 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// Thrown when the live site password is missing or wrong (Caddy answers 401 with WWW-Authenticate).
-class SiteAccessRequired extends ApiException {
-  SiteAccessRequired() : super('Enter the site access details to continue.', status: 401, code: 'SITE_ACCESS');
-}
-
-/// Talks to the Rihla server. Every call sends `X-Rihla-Client: mobile`, the session as `X-Rihla-Token`
-/// and, for the live site, the site password as basic auth.
+/// Talks to the Rihla server. Every call sends `X-Rihla-Client: mobile` and the session as `X-Rihla-Token`.
 class Api {
   Api._();
   static final Api instance = Api._();
@@ -32,7 +26,6 @@ class Api {
 
   /// Called when the server says the session is gone (401 from Rihla itself).
   void Function()? onSessionExpired;
-  void Function()? onSiteAccessRequired;
 
   Uri uri(String path, [Map<String, String>? query]) {
     final u = Uri.parse('${Config.apiBase}$path');
@@ -46,7 +39,6 @@ class Api {
       'X-Rihla-Client': 'mobile',
       'Accept': 'application/json',
       if (s.token != null) 'X-Rihla-Token': s.token!,
-      if (s.hasSiteAccess) 'Authorization': 'Basic ${base64Encode(utf8.encode('${s.siteUser}:${s.sitePass}'))}',
     };
   }
 
@@ -101,10 +93,6 @@ class Api {
     }
     if (res.statusCode >= 200 && res.statusCode < 300) return body;
 
-    if (res.statusCode == 401 && res.headers.containsKey('www-authenticate')) {
-      onSiteAccessRequired?.call();
-      throw SiteAccessRequired();
-    }
     final msg = body is Map && body['error'] is String ? body['error'] as String : 'Something went wrong (${res.statusCode}). Please try again.';
     final code = body is Map ? body['code'] as String? : null;
     if (res.statusCode == 401 && Session.instance.loggedIn) onSessionExpired?.call();

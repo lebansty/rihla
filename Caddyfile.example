@@ -1,31 +1,12 @@
-# Copy to /opt/rihla/Caddyfile on the server and replace the two placeholders.
+# Copy to /opt/rihla/Caddyfile on the server and replace the domain.
 # Caddy gets and renews the HTTPS certificate automatically once the domain's
-# DNS A record points at the server.
-#
-# Password hash for the site password:
-#   docker run --rm caddy:2-alpine caddy hash-password --plaintext 'your-password'
+# DNS A record points at the server. The site is public (no site password).
 demo.example.com {
 	encode zstd gzip
 
-	# Public, no password: CI polls this to confirm a deploy went live (returns only ok + commit).
-	handle /api/health {
-		reverse_proxy app:3000
-	}
-
-	# Public, no password: Tabby's servers call this. The app checks the X-Auth-Key header itself.
-	handle /api/payments/tabby/webhook {
-		reverse_proxy app:3000
-	}
-
-	handle {
-		# One shared username/password for the whole demo (investors get it from you).
-		basic_auth {
-			investor PASTE_BCRYPT_HASH_HERE
-		}
-		reverse_proxy app:3000 {
-			# Server-Sent Events (live tracking) must not be buffered
-			flush_interval -1
-		}
+	reverse_proxy app:3000 {
+		# Server-Sent Events (live tracking) must not be buffered
+		flush_interval -1
 	}
 
 	header {

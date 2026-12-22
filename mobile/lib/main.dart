@@ -3,11 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/api.dart';
-import 'core/config.dart';
 import 'core/session.dart';
 import 'core/theme.dart';
 import 'features/agency/agency_shell.dart';
-import 'features/auth/site_access.dart';
 import 'features/auth/splash.dart';
 import 'features/auth/welcome.dart';
 import 'features/driver/driver_shell.dart';
@@ -18,17 +16,11 @@ final navigatorKey = GlobalKey<NavigatorState>();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final session = Session.instance;
-  Api.instance
-    ..onSessionExpired = () async {
-      await session.signOut();
-      navigatorKey.currentState?.popUntil((r) => r.isFirst);
-      toast('Your session ended. Please log in again.', error: true);
-    }
-    ..onSiteAccessRequired = () async {
-      if (!Config.needsSiteAccess) return;
-      await session.clearSiteAccess();
-      navigatorKey.currentState?.popUntil((r) => r.isFirst);
-    };
+  Api.instance.onSessionExpired = () async {
+    await session.signOut();
+    navigatorKey.currentState?.popUntil((r) => r.isFirst);
+    toast('Your session ended. Please log in again.', error: true);
+  };
   session.load();
   runApp(const RihlaApp());
 }
@@ -58,7 +50,7 @@ class RihlaApp extends StatelessWidget {
   }
 }
 
-/// Picks the first screen: splash → site access (live only) → welcome → the role's home.
+/// Picks the first screen: splash → welcome → the role's home.
 class RootGate extends StatelessWidget {
   const RootGate({super.key});
 
@@ -70,8 +62,6 @@ class RootGate extends StatelessWidget {
     final Widget page;
     if (!s.loaded) {
       page = const SplashScreen();
-    } else if (Config.needsSiteAccess && !s.hasSiteAccess) {
-      page = const SiteAccessScreen();
     } else if (!s.loggedIn) {
       page = const WelcomeScreen();
     } else if (s.role == 'AGENCY') {
@@ -80,7 +70,7 @@ class RootGate extends StatelessWidget {
       page = const DriverShell();
     }
     final switcher = AnimatedSwitcher(duration: const Duration(milliseconds: 250), child: KeyedSubtree(key: ValueKey(page.runtimeType), child: page));
-    // Splash, site access and welcome are full navy screens with no app bar: white status-bar icons.
+    // Splash and welcome are full navy screens with no app bar: white status-bar icons.
     if (!s.loggedIn) return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: switcher);
     return switcher;
   }

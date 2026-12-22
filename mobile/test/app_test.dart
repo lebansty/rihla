@@ -27,6 +27,12 @@ void main() {
     });
   });
 
+  test('cargoText shows the optional size and pieces', () {
+    expect(cargoText({}), isNull);
+    expect(cargoText({'lengthM': 4, 'widthM': 2.25, 'heightM': 1.8, 'pieces': 24}), '4 × 2.25 × 1.8 m (L × W × H) · 24 pieces');
+    expect(cargoText({'pieces': 1}), '1 piece');
+  });
+
   test('joinPhone builds E.164 and drops a leading 0', () {
     expect(joinPhone('+91', '98765 43210'), '+919876543210');
     expect(joinPhone('+971', '050 123 4567'), '+971501234567');

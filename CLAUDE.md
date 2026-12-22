@@ -1,9 +1,11 @@
 # Rihla — working notes for Claude
 
-Rihla is an investor-demo web app: a trucking marketplace (agencies post loads, drivers carry them) with
-driver bidding and **simulated** payments: Rihla collects the freight (agency pays Rihla, Tabby BNPL for AED/SAR,
-or "Rihla Pay Later" where "Demo Finance Partner" disburses to Rihla after delivery) and pays the driver 100%,
-no commission. Every money screen says "Simulated — no real money". Live at https://demo.rihlatrans.tech (behind a site password).
+Rihla is a trucking marketplace web app + Flutter app (agencies post loads, drivers carry them) with
+driver bidding and **simulated** payments: Rihla collects the freight ("Rihla Pay Later" where "Demo Finance Partner"
+disburses to Rihla after delivery, or "Pay Rihla now"). Every approved agency gets default Pay Later credit
+(`credit/defaults.ts`: INR 10 lakh / AED 50k / SAR 50k). Tabby is switched off for new loads (code kept for old ones) and pays the driver 100%,
+no commission. Every money screen says "Simulated — no real money". Live at https://demo.rihlatrans.tech (public, no site password; no demo mode, no demo data, no demo logins — the
+live DB holds only real sign-ups; the finance partner and payouts stay simulated and complete automatically).
 
 ## Stack
 Next.js 15.5 App Router (React 19, TS strict) · Tailwind v4 · Prisma 6 + Postgres 16 · zod v4 · jose JWT
@@ -17,7 +19,7 @@ npm run typecheck           # tsc --noEmit
 npx eslint src prisma e2e   # lint (what CI runs)
 npm test                    # vitest — needs a SEEDED db; set DISABLE_WORKER=true
 npm run build               # prisma generate + next build
-npm run seed                # wipe + reseed demo data (same as admin "Reset demo")
+npm run seed                # wipe + reseed TEST data (local/CI only; refuses when NODE_ENV=production)
 npm run e2e                 # Playwright demo script (starts dev server unless E2E_BASE_URL is set)
 npx prisma migrate dev --name <x>   # new migration;  npx prisma migrate deploy  to apply
 ```
@@ -26,7 +28,7 @@ done run: typecheck → lint → seed → test → build (and e2e when a user fl
 
 ## Architecture (where things go)
 - `src/modules/<name>/service.ts` — all business logic and all Prisma access. Modules: identity, fleet,
-  marketplace, trips, tracking, credit, payments, ledger, documents, notifications, admin.
+  marketplace, trips, tracking, credit, payments, ledger, documents, notifications, admin, reviews.
   Pure logic lives beside it and is unit-tested (`trips/stateMachine.ts`, `credit/drawdownMachine.ts`,
   `credit/fees.ts`, `credit/math.ts`, `ledger/balance.ts`).
 - `src/app/**` pages and `src/app/api/**/route.ts` are thin: auth → parse → call a service → respond.
@@ -42,9 +44,12 @@ done run: typecheck → lint → seed → test → build (and e2e when a user fl
 
 ## Mobile app (Flutter, `mobile/`)
 In progress — **read `docs/MOBILE-APP.md` first** (decisions, design, every API contract, status). The app logs in with
-`X-Rihla-Client: mobile` and sends its session as `X-Rihla-Token` (Authorization is taken by the live site password).
-Screen data comes from `src/modules/mobile/views.ts` (never send `pickupOtp`/`deliveryOtp` to a driver). OTP codes go
-by email when the account has an email and `SMTP_*` is set (`src/lib/mail.ts`).
+`X-Rihla-Client: mobile` and sends its session as `X-Rihla-Token`.
+Screen data comes from `src/modules/mobile/views.ts` (never send `pickupOtp`/`deliveryOtp` to a driver). OTP codes: with
+`SMS_PROVIDER=twilio_verify` + `TWILIO_*`, every real number gets a real SMS via Twilio Verify (Twilio makes and checks the
+code; `src/modules/identity/sms.ts`). Without Twilio: email when the account has one and `SMTP_*` is set, else the
+console provider, where `TEST_OTP_CODE` (local `.env`, CI, `test/setup.ts`; NEVER on the server) fixes the code for
+tests. Tests force `SMS_PROVIDER=console` + `TEST_OTP_CODE=123456`; e2e logs in by phone with that code.
 
 ## Rules that matter
 - **Auth on the server, always.** `middleware.ts` only routes by role; every route handler calls
@@ -69,6 +74,10 @@ by email when the account has an email and `SMTP_*` is set (`src/lib/mail.ts`).
 - Driver screens are mobile-first (360 px, buttons ≥ 48 px). UI strings go through `i18n/dict.ts`
   (`getT()` on the server, `useT()` on the client); `en` is complete, `ar` covers the shell (RTL).
 - Status colours/labels live in `components/status.tsx` — add new statuses there.
+- Loads carry optional cargo size (`lengthM/widthM/heightM/pieces`) and `deliveryOtpRequired` (agency's choice; when
+  false VERIFY_DELIVERY needs only the POD photo). Agencies keep `ClearingAgent` contacts (sign-up + profile); only the
+  assigned driver sees them (`getTripForActor` strips them for others). `Review`: one per side per trip after delivery
+  (`reviews/rules.ts`, `reviews/service.ts`).
 
 ## Secrets and safety
 - `.env` is never committed (gitignored); `.env.example` is committed — **never put real keys in it**.
@@ -83,7 +92,7 @@ Playwright) → build image `ghcr.io/lebansty/rihla:latest` + `:<sha>` (with GIT
 until `https://demo.rihlatrans.tech/api/health` reports the new sha. **The VPS deploys itself** (pull-based):
 `/opt/rihla/autodeploy.sh` runs every minute via `rihla-autodeploy.timer`, pulls APP_IMAGE and restarts the app if it
 changed. GitHub cannot SSH to the VPS (Hostinger drops it), so don't add SSH steps back. Failed tests = no new
-image = nothing deployed. The container runs `prisma migrate deploy && seed:if-empty` on start. See `/deploy`.
+image = nothing deployed. The container runs only `prisma migrate deploy` on start (it never seeds). See `/deploy`.
 
 ## Environment quirks
 Windows 11 dev box: Bash tool is Git Bash; PowerShell also available. Node 26 LTS everywhere (local, CI, Docker `node:26-alpine`).

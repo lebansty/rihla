@@ -4,6 +4,7 @@ import '../../core/api.dart';
 import '../../core/format.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
+import '../../ui/reviews.dart';
 import '../../ui/trip_widgets.dart';
 import '../../ui/vehicle_picker.dart';
 import '../../ui/widgets.dart';
@@ -95,6 +96,8 @@ class DriverProfileScreen extends StatelessWidget {
                 if (docs.isEmpty) Text('No documents.', style: TextStyle(color: context.rc.muted)),
               ]),
             ),
+            SectionTitle(t(context, 'reviews'), trailing: RatingBadge(rating: p['rating'] as Map?, size: 14)),
+            AppCard(child: ReviewList(reviews: (p['reviews'] as List?) ?? [])),
             SectionTitle('Settings'),
             const SettingsCard(),
             const SizedBox(height: 24),

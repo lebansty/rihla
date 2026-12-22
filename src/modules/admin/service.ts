@@ -1,13 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { config } from "@/lib/config";
 import { writeAudit } from "@/lib/audit";
 import { badRequest, forbidden, notFound } from "@/lib/http";
 import type { Actor } from "@/lib/auth/actor";
-import { convertForReporting, type Currency } from "@/lib/money";
 import { listDocuments, markOwnerDocumentsVerified } from "@/modules/documents/service";
-import { seedDemo } from "./seed";
+import { defaultCreditFor } from "@/modules/credit/defaults";
 
 export async function verificationQueue() {
   const [orgs, drivers] = await Promise.all([
@@ -39,7 +37,22 @@ export async function decideVerification(actor: Actor, raw: unknown): Promise<vo
         where: { id: input.id },
         data: { verificationStatus: status, verifiedAt: status === "VERIFIED" ? new Date() : null, rejectionReason: status === "REJECTED" ? input.reason : null },
       });
-      if (status === "VERIFIED") await markOwnerDocumentsVerified(tx, "ORGANIZATION", input.id);
+      if (status === "VERIFIED") {
+        await markOwnerDocumentsVerified(tx, "ORGANIZATION", input.id);
+        // Every approved agency gets Pay Later credit. Never overwrites a limit the admin already set
+        // (ON CONFLICT DO NOTHING on orgId: safe inside the transaction).
+        const credit = defaultCreditFor(after.countryCode);
+        const made = await tx.creditLine.createMany({
+          data: [{ orgId: input.id, limitMinor: credit.limitMinor, currency: credit.currency, allowedTenors: credit.allowedTenors, countryCode: after.countryCode }],
+          skipDuplicates: true,
+        });
+        // A line with no credit at all (e.g. created at 0 before approval) also gets the default.
+        const raised = await tx.creditLine.updateMany({
+          where: { orgId: input.id, limitMinor: 0 },
+          data: { limitMinor: credit.limitMinor, currency: credit.currency, allowedTenors: credit.allowedTenors },
+        });
+        if (made.count + raised.count > 0) await writeAudit(tx, { actorUserId: actor.userId, action: "CREDIT_LINE_DEFAULT", entityType: "Organization", entityId: input.id, after: credit });
+      }
       await writeAudit(tx, { actorUserId: actor.userId, action: `AGENCY_${status}`, entityType: "Organization", entityId: input.id, before: { verificationStatus: before.verificationStatus }, after: { verificationStatus: after.verificationStatus, reason: input.reason } });
     } else {
       const before = await tx.driver.findUnique({ where: { id: input.id } });
@@ -58,108 +71,10 @@ export async function agenciesWithCredit() {
   return db.organization.findMany({ where: { type: "AGENCY" }, orderBy: { name: "asc" }, include: { creditLine: true } });
 }
 
-export async function resetDemo(actor: Actor): Promise<{ trips: number }> {
-  if (actor.role !== "ADMIN") throw forbidden();
-  if (!config().DEMO_MODE) throw forbidden("Reset is only available in demo mode");
-  return seedDemo(db);
-}
-
 export async function auditFor(entityType: string, entityId: string) {
   return db.auditLog.findMany({ where: { entityType, entityId }, orderBy: { createdAt: "asc" } });
 }
 
-// ---------------------------------------------------------------- investor metrics
-
-export interface InvestorMetrics {
-  currency: Currency;
-  totalTrips: number;
-  completedTrips: number;
-  gmvMinor: number;
-  payLaterVolumeMinor: number;
-  payLaterShare: number;
-  creditOutstandingMinor: number;
-  onTimeRepaymentRate: number | null;
-  avgDeliveryToPayoutHours: number | null;
-  activeTrucks: number;
-  verifiedAgencies: number;
-  verifiedDrivers: number;
-  tripsPerWeek: { week: string; trips: number; payLater: number }[];
-  corridors: { name: string; trips: number }[];
-}
-
-export async function investorMetrics(): Promise<InvestorMetrics> {
-  const c = config();
-  const reportCcy = c.DEFAULT_CURRENCY;
-  const fx = { AED: c.FX_AED_TO_INR, SAR: c.FX_SAR_TO_INR, INR: 1 };
-  const conv = (minor: number, ccy: string) => convertForReporting(minor, ccy, reportCcy, fx);
-
-  const trips = await db.trip.findMany({
-    where: { status: { notIn: ["POSTED", "CANCELLED"] } },
-    select: { status: true, acceptedAt: true, createdAt: true, deliveredAt: true, driverId: true, load: { select: { priceMinor: true, currency: true, paymentMethod: true, pickupAddress: true, dropAddress: true } }, payouts: { select: { stage: true, paidAt: true } } },
-  });
-  const drawdowns = await db.drawdown.findMany({ where: { status: { notIn: ["REJECTED", "CANCELLED", "REQUESTED"] } }, select: { status: true, principalMinor: true, feeMinor: true, currency: true, dueDate: true, repaidAt: true } });
-
-  const completed = trips.filter((t) => ["DELIVERED", "POD_VERIFIED", "CLOSED"].includes(t.status));
-  const gmv = trips.reduce((s, t) => s + conv(t.load.priceMinor, t.load.currency), 0);
-  const payLaterVolume = drawdowns.reduce((s, d) => s + conv(d.principalMinor, d.currency), 0);
-  const outstanding = drawdowns.filter((d) => d.status !== "REPAID").reduce((s, d) => s + conv(d.principalMinor + d.feeMinor, d.currency), 0);
-  const settled = drawdowns.filter((d) => d.status === "REPAID" || d.status === "OVERDUE");
-  const onTime = settled.filter((d) => d.status === "REPAID" && d.repaidAt && d.dueDate && d.repaidAt <= d.dueDate).length;
-
-  const payoutLags: number[] = [];
-  for (const t of trips) {
-    const bal = t.payouts.find((p) => p.stage === "FULL" && p.paidAt);
-    if (bal?.paidAt && t.deliveredAt) payoutLags.push((bal.paidAt.getTime() - t.deliveredAt.getTime()) / 3_600_000);
-  }
-
-  const activeTrucks = new Set(trips.filter((t) => ["ACCEPTED", "AT_PICKUP", "IN_TRANSIT", "AT_DROP"].includes(t.status)).map((t) => t.driverId)).size;
-
-  // trips per week, last 8 weeks (by acceptance date)
-  const weekMs = 7 * 86_400_000;
-  const now = Date.now();
-  const weeks = Array.from({ length: 8 }, (_, i) => {
-    const start = now - (8 - i) * weekMs;
-    const label = new Date(start).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    return { start, end: start + weekMs, week: label, trips: 0, payLater: 0 };
-  });
-  for (const t of trips) {
-    const at = (t.acceptedAt ?? t.createdAt).getTime();
-    const w = weeks.find((x) => at >= x.start && at < x.end);
-    if (w) {
-      w.trips++;
-      if (t.load.paymentMethod === "PAY_LATER") w.payLater++;
-    }
-  }
-
-  const corridorCounts = new Map<string, number>();
-  for (const t of trips) {
-    const city = (a: string) => a.split(",").slice(-2, -1)[0]?.trim() || a.split(",")[0];
-    const name = `${city(t.load.pickupAddress)} → ${city(t.load.dropAddress)}`;
-    corridorCounts.set(name, (corridorCounts.get(name) ?? 0) + 1);
-  }
-
-  const [verifiedAgencies, verifiedDrivers] = await Promise.all([
-    db.organization.count({ where: { type: "AGENCY", verificationStatus: "VERIFIED" } }),
-    db.driver.count({ where: { verificationStatus: "VERIFIED" } }),
-  ]);
-
-  return {
-    currency: reportCcy,
-    totalTrips: trips.length,
-    completedTrips: completed.length,
-    gmvMinor: gmv,
-    payLaterVolumeMinor: payLaterVolume,
-    payLaterShare: gmv > 0 ? payLaterVolume / gmv : 0,
-    creditOutstandingMinor: outstanding,
-    onTimeRepaymentRate: settled.length ? onTime / settled.length : null,
-    avgDeliveryToPayoutHours: payoutLags.length ? payoutLags.reduce((a, b) => a + b, 0) / payoutLags.length : null,
-    activeTrucks,
-    verifiedAgencies,
-    verifiedDrivers,
-    tripsPerWeek: weeks.map(({ week, trips, payLater }) => ({ week, trips, payLater })),
-    corridors: [...corridorCounts.entries()].map(([name, trips]) => ({ name, trips })).sort((a, b) => b.trips - a.trips),
-  };
-}
 
 export async function paymentsOverview() {
   const [payouts, drawdowns, repayments, ledger] = await Promise.all([

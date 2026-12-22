@@ -1,18 +1,12 @@
 import "server-only";
 import { z } from "zod";
 
-const bool = (def: string) =>
-  z
-    .string()
-    .default(def)
-    .transform((v) => v === "true" || v === "1");
 const int = (def: number) => z.coerce.number().int().default(def);
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
   APP_URL: z.string().default("http://localhost:3000"),
   SESSION_SECRET: z.string().min(16).default("dev-only-insecure-session-secret-change-me"),
-  DEMO_MODE: bool("true"),
   DEFAULT_CURRENCY: z.enum(["INR", "AED", "SAR"]).default("INR"),
   DEFAULT_COUNTRY: z.enum(["IN", "AE", "SA"]).default("IN"),
 
@@ -56,6 +50,17 @@ const schema = z.object({
   PAYOUT_AUTO_COMPLETE_MS: int(3000),
   SIMULATION_SECONDS: int(60),
   OTP_MAX_PER_10_MIN: int(5),
+  /** "twilio_verify" sends real SMS codes through Twilio Verify (needs the three TWILIO_* values); "console" logs them. */
+  SMS_PROVIDER: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["console", "twilio_verify"]).default("console")),
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  /** Preferred over the Auth Token: an API key (SK…) and its secret. Used when both are set. */
+  TWILIO_API_KEY_SID: z.string().optional(),
+  TWILIO_API_KEY_SECRET: z.string().optional(),
+  /** The Verify service (VA…), not an API key (SK…). */
+  TWILIO_VERIFY_SERVICE_SID: z.string().optional(),
+  /** Local development and automated tests only: a fixed code for every number when no real SMS/email is sent. Never set it on the server. */
+  TEST_OTP_CODE: z.preprocess((v) => (v === "" ? undefined : v), z.string().regex(/^\d{6}$/).optional()),
   /** Email (OTP codes). Any SMTP server; for Gmail: smtp.gmail.com, 465, your address, a 16-character App password. */
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: int(465),
@@ -68,7 +73,8 @@ const schema = z.object({
   FX_SAR_TO_INR: z.coerce.number().default(22.2),
 }).transform((c) => ({
   ...c,
-  TABBY_MODE: c.TABBY_MODE ?? (c.DEMO_MODE ? "mock" : "off"),
+  // Tabby is no longer offered for new loads; the code stays only for loads that already used it.
+  TABBY_MODE: c.TABBY_MODE ?? "off",
   S3_ENDPOINT: c.S3_ENDPOINT || (c.R2_ACCOUNT_ID ? `https://${c.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined),
   S3_BUCKET: c.S3_BUCKET || c.R2_BUCKET_NAME,
   S3_ACCESS_KEY_ID: c.S3_ACCESS_KEY_ID || c.R2_ACCESS_KEY_ID,

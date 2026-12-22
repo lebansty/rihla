@@ -7,6 +7,8 @@ import { Alert, Card } from "@/components/ui/primitives";
 import { ChangeRequestChip, VerificationChip } from "@/components/status";
 import { DocThumb } from "@/components/trip-parts";
 import { VehicleChangeForm } from "./form";
+import { driverRating, reviewsAbout } from "@/modules/reviews/service";
+import { RatingBadge, ReviewList } from "@/components/reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,7 @@ export default async function DriverProfile({ searchParams }: { searchParams: Pr
   const docs = await listDocuments("DRIVER", actor.driverId!);
   const welcome = (await searchParams).welcome === "1";
   if (!driver) return null;
-  const requests = await vehicleChangeRequestsForDriver(driver.id);
+  const [requests, rating, reviews] = await Promise.all([vehicleChangeRequestsForDriver(driver.id), driverRating(driver.id), reviewsAbout({ driverId: driver.id })]);
   const pending = requests.find((r) => r.status === "PENDING");
   const last = requests[0];
   return (
@@ -82,6 +84,13 @@ export default async function DriverProfile({ searchParams }: { searchParams: Pr
             <DocThumb key={d.id} id={d.id} mimeType={d.mimeType} label={d.kind === "RC" ? "RC document" : "Driving licence"} />
           ))}
         </div>
+      </Card>
+      <Card className="space-y-2 p-4" data-testid="my-reviews">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold">Your rating</p>
+          <RatingBadge rating={rating} className="text-sm" />
+        </div>
+        <ReviewList reviews={reviews.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }))} timezone={actor.timezone} />
       </Card>
     </div>
   );

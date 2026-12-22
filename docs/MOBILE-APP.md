@@ -14,10 +14,8 @@ website, so wait for the user to say so.
   Provider: **Gmail SMTP** (the user adds `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER`, `SMTP_PASS` = an
   App password, and optionally `MAIL_FROM` to `.env` themselves; never ask for or print the values).
   Real SMS (Twilio / Firebase) was postponed because it needs payment.
-- **Live site password:** the live site sits behind Caddy basic auth. The app shows a **"Site access" screen once**
-  (the investor username and password), stores the pair in secure storage, and sends `Authorization: Basic …` on every
-  request. The app's own session therefore goes in **`X-Rihla-Token`**, never in `Authorization`. In local
-  development (no Caddy) this screen is skipped.
+- **No site password (since 2026-12-22):** the live site is public. The old "Site access" screen and basic-auth header
+  were removed; the app's session still goes in **`X-Rihla-Token`**.
 
 ## Design
 - Claude Design artifact **"Rihla mobile app"**, slug `e35187f0-cca9-4c74-a084-0745034f5153`.
@@ -70,7 +68,7 @@ website, so wait for the user to say so.
   - `lib/features/{auth,driver,agency,trip,notifications}/`
 - **GPS:** while a trip is ACCEPTED, AT_PICKUP or IN_TRANSIT, POST pings every 15 s (foreground only).
 - **Tracking:** poll `GET /api/trips/{id}/track?since=` every 5 s.
-- **Tabby:** open the returned URL with url_launcher, then reload the load.
+- **Tabby:** no longer offered (Dec 2026). Post-a-load shows Rihla Pay Later (default) and Pay Rihla now only.
 - **Android setup**
   - Manifest permissions: INTERNET, ACCESS_FINE_LOCATION, CAMERA.
   - Add `usesCleartextTraffic="true"` for the local http dev server.
@@ -93,6 +91,8 @@ Send `X-Rihla-Client: mobile` on every request.
 - `POST /api/register/agency` (multipart) returns `{redirect, token, role}`.
   - Fields: companyName, vatNumber, companyRegNumber, phone, companyPhone, contactName?, email?, otp, plus files
     `vatCert` and `regCert`.
+  - Optional `clearingAgents`: a JSON string `[{name?, phone}]` (phone with country code, landlines allowed, max 10,
+    no duplicates).
 - Phones are in E.164 format (`+9198…`, `+9715…`, `+9665…`). The OTP is 6 digits. Files are JPG, PNG or PDF.
 - Log out by deleting the token on the phone.
 
@@ -104,16 +104,16 @@ All are GET and built for the app; the logic is in `src/modules/mobile/views.ts`
 |---|---|
 | `/api/me` | `{user{id,role,name,phone,language,countryCode,verificationStatus}, driver?, org?}` |
 | `/api/driver/home` | `{driver{available,vehicleNumber,vehicle{type,label,capacityTonnes}}, verificationStatus, activeTrip, bids[], earnings{paidMinor,currency,completedTrips}}` |
-| `/api/driver/loads` | `{vehicle, canAccept, activeTripId, loads[{…load, agency{name}, trip{id}, vehicle, myBid, activeBids}]}`. Only loads the driver's vehicle can carry. |
+| `/api/driver/loads` | `{vehicle, canAccept, activeTripId, loads[{…load, agency{id,name}, agencyRating, trip{id}, vehicle, myBid, activeBids}]}`. Only loads the driver's vehicle can carry. |
 | `/api/driver/trips` | `{trips[{…trip, load{…, agency}, payouts[]}]}` (earnings and history) |
-| `/api/driver/profile` | `{driver, vehicleChangeRequests[], documents[{id,kind,url}], vehicleTypes[37]}` |
-| `/api/trips/{id}` | `{trip{…, load, driver, events[], drawdown, payouts[], collections[]}, documents[]}` (driver or agency) |
+| `/api/driver/profile` | `{driver, vehicleChangeRequests[], documents[{id,kind,url}], vehicleTypes[37], rating, reviews[]}` |
+| `/api/trips/{id}` | `{trip{…, load{…, agency{…, clearingAgents[]}}, driver, events[], drawdown, payouts[], collections[], reviews[]}, documents[], reviews{mine,theirs,canReview}, agencyRating, driverRating}` (driver or agency; `clearingAgents` is empty unless you are the assigned driver or the agency) |
 | `/api/agency/home` | `{verificationStatus, orgName, credit{limitMinor,usedMinor,availableMinor,bookableMinor,…}, drawdowns[5], trips[20]}` |
 | `/api/agency/loads` | `{trips[{…trip, load, driver, drawdown}]}` |
-| `/api/agency/loads/{loadId}` | `{trip, documents[], bids[{…bid, driver{name,vehicle,…}, completedTrips}]}` |
+| `/api/agency/loads/{loadId}` | `{trip, documents[], bids[{…bid, driver{name,vehicle,rating,…}, completedTrips}], driverRating, reviews{mine,theirs,canReview}}` |
 | `/api/agency/post-options` | `{credit, payment{currency,tabby,email}, vehicleTypes[], countryCode}` |
 | `/api/agency/pay-later` | `{credit, drawdowns[]}` |
-| `/api/agency/profile` | `{org, documents[]}` |
+| `/api/agency/profile` | `{org, documents[], clearingAgents[{id,name,phone}], rating{average,count}, reviews[{rating,comment,createdAt,by}]}` |
 | `/api/notifications` | `{items[{type,from,to,note,createdAt,tripId,loadId,pickupAddress,dropAddress}]}`, built from trip events |
 | `/api/documents/{id}` | the file (send the token header); `?json=1` returns a signed URL |
 
@@ -131,7 +131,8 @@ These already existed; the website uses them too.
   - `VERIFY_PICKUP {otp}` (the 4-digit code the agency gives the driver)
   - `START`
   - `ARRIVE_DROP`
-  - `VERIFY_DELIVERY {otp}`
+  - `VERIFY_DELIVERY {otp?}`: `otp` only when `load.deliveryOtpRequired` is true (the agency's choice); the POD photo
+    is always needed
 - `POST /api/trips/{id}/photos` (multipart): `kind=PICKUP_PHOTO|POD`, `file`.
 - `POST /api/trips/{id}/pings {pings:[{lat,lng,accuracy?,speed?,heading?,recordedAt}]}`.
 - `PATCH /api/driver/profile {available}`.
@@ -140,7 +141,8 @@ These already existed; the website uses them too.
 **Agency**
 - `POST /api/loads`:
   - Body: `{pickup{address,lat,lng}, drop{…}, pickupWindowStart, pickupWindowEnd, goodsType, weightTonnes,
-    vehicleType, price, paymentMethod: PAY_LATER|DIRECT|TABBY, tenorDays?: 30|45|60, keyFactsOtp?, buyerEmail?}`
+    vehicleType, price, paymentMethod: PAY_LATER|DIRECT|TABBY, tenorDays?: 30|45|60, keyFactsOtp?, buyerEmail?,
+    lengthM?, widthM?, heightM? (metres, ≤ 30), pieces? (whole number), deliveryOtpRequired? (default true)}`
   - `price` is in major units, and the weight must be no more than the vehicle's capacity.
   - Returns `{redirect, loadId, tabbyRejection}`. A redirect starting with `http` is a Tabby checkout.
 - `POST /api/loads/key-facts {price, tenorDays, pickupDate, durationSeconds}` returns the KeyFacts:
@@ -156,8 +158,13 @@ These already existed; the website uses them too.
 - `POST /api/loads/{id}/tabby` returns `{redirect, rejection}` (retry Tabby).
 - `POST /api/trips/{id}/action`: `CONFIRM_DELIVERY`, `DISPUTE {reason}`, `CANCEL {reason}`.
 - `POST /api/credit/repay {drawdownId}`.
+- Clearing agents: `GET /api/agency/clearing-agents`, `POST {name?, phone}` (409 on a duplicate number, max 10),
+  `DELETE /api/agency/clearing-agents/{id}`.
 
 **Shared**
+- `POST /api/trips/{id}/review {rating: 1-5, comment?}`: after delivery (DELIVERED, POD_VERIFIED, CLOSED, DISPUTED);
+  the agency rates the driver, the driver rates the agency; sending again edits it.
+- `GET /api/geo/reverse?lat=&lng=` returns `{label, lat, lng}` (address of a map pin).
 - `GET /api/trips/{id}/track?since=ISO` returns `{status, pings[], remainingMeters, …}` (polling).
 - `GET /api/geo/search?q=…&cc=in|ae|sa` returns `{results[{label,lat,lng}]}`.
 - `GET /api/geo/route?from=lat,lng&to=lat,lng` returns `{distanceMeters, durationSeconds, geometry[[lat,lng]],
@@ -170,7 +177,7 @@ CANCELLED. The labels are in `src/components/status.tsx`.
 1. **Token auth for the app:**
    - `startSession()` in `src/lib/auth/actor.ts`
    - `getActor()` reads `X-Rihla-Token`
-   - The login, demo-login and register routes return `token` for mobile clients
+   - The login and register routes return `token` for mobile clients
 2. **13 read endpoints** (the table above) and `src/modules/mobile/views.ts`, with 6 tests in `views.test.ts` (no codes
    to drivers, role and ownership checks, token round-trip).
 3. **Website feedback:**
@@ -230,6 +237,13 @@ CANCELLED. The labels are in `src/components/status.tsx`.
   - Arabic covers the shell and the main labels; long help texts are English.
   - Image picker only (no PDF upload from the app).
   - GPS pings only while the trip screen is open (no background service).
+
+## Round 3 (2026-12-22, uncommitted): load options, clearing agents, reviews
+Web and app. Pickup / drop: the chosen address sits in the field (web: clear + pin-on-map buttons in the field, map pins
+get a street address via `/api/geo/reverse`; app: results appear under the field). Optional cargo size (L × W × H m) and
+pieces. The agency chooses "Delivery code" or "No code" (POD photo only). Clearing agents at agency sign-up and on the
+profile; the assigned driver sees them (tap to call). Reviews both ways after delivery; ratings on bids, the load
+board, the trip and profiles. Tables: `ClearingAgent`, `Review`; `Load.lengthM/widthM/heightM/pieces/deliveryOtpRequired`.
 
 ## Next steps
 1. Push the backend + web changes when the user says so (CI runs build + e2e). Then the live APK works.

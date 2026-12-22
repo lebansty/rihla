@@ -9,7 +9,7 @@ import { OtpStep, useRegistration } from "../register-shell";
 
 const FILE_LABELS = { rcDoc: "RC document", licenceDoc: "Driving licence document" };
 
-export function DriverForm({ demo }: { demo: boolean }) {
+export function DriverForm() {
   const r = useRegistration({ schema: driverRegistrationSchema, endpoint: "/api/register/driver" });
   const [v, setV] = useState({ name: "", companyName: "", vehicleType: "", vehicleNumber: "", licenceNumber: "" });
   const [phone, setPhone] = useState({ dial: "+91", local: "" });
@@ -18,7 +18,7 @@ export function DriverForm({ demo }: { demo: boolean }) {
   const fields = () => ({ ...v, companyName: v.companyName.trim() || undefined, phone: phoneValue(phone), email: email.trim() || undefined });
 
   if (r.step === "otp") {
-    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} demo={demo} sentTo={r.sentTo} onBack={() => r.setStep("form")} onSubmit={() => r.submit(fields(), files)} />;
+    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} sentTo={r.sentTo} onBack={() => r.setStep("form")} onSubmit={() => r.submit(fields(), files)} />;
   }
 
   return (

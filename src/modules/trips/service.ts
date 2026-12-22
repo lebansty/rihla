@@ -68,12 +68,13 @@ export async function transitionTrip(
 }
 
 const tripInclude = {
-  load: { include: { agency: true } },
+  load: { include: { agency: { include: { clearingAgents: { orderBy: { createdAt: "asc" } } } } } },
   driver: { include: { user: { select: { phone: true } } } },
   events: { orderBy: { createdAt: "asc" } },
   drawdown: true,
   payouts: { orderBy: { createdAt: "asc" } },
   collections: { orderBy: { createdAt: "asc" } },
+  reviews: true,
 } satisfies Prisma.TripInclude;
 
 export type TripDetail = Prisma.TripGetPayload<{ include: typeof tripInclude }>;
@@ -89,6 +90,8 @@ export async function getTripForActor(actor: Actor, tripId: string): Promise<Tri
   const t = await db.trip.findUnique({ where: { id: tripId }, include: tripInclude });
   if (!t) throw notFound("Trip not found");
   if (!canSee(actor, t)) throw forbidden();
+  // Clearing agents' numbers are for the driver doing this trip, not for every driver looking at an open load.
+  if (actor.role === "DRIVER" && t.driverId !== actor.driverId) t.load.agency.clearingAgents = [];
   return t;
 }
 
@@ -109,7 +112,8 @@ export const tripActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("VERIFY_PICKUP"), otp: z.string().regex(/^\d{4,6}$/, "Enter the pickup code") }),
   z.object({ action: z.literal("START") }),
   z.object({ action: z.literal("ARRIVE_DROP") }),
-  z.object({ action: z.literal("VERIFY_DELIVERY"), otp: z.string().regex(/^\d{4,6}$/, "Enter the delivery code") }),
+  // otp is required only when the agency asked for delivery with a code (Load.deliveryOtpRequired).
+  z.object({ action: z.literal("VERIFY_DELIVERY"), otp: z.string().regex(/^\d{4,6}$/, "Enter the delivery code").optional() }),
   z.object({ action: z.literal("CONFIRM_DELIVERY") }),
   z.object({ action: z.literal("DISPUTE"), reason: z.string().trim().min(5, "Describe the problem (at least 5 characters)").max(500) }),
   z.object({ action: z.literal("VERIFY_POD") }),
@@ -175,9 +179,11 @@ export async function performTripAction(actor: Actor, tripId: string, action: Tr
       case "VERIFY_DELIVERY": {
         if (trip.status !== "AT_DROP") throw badRequest("Mark 'Arrived at drop' first.");
         if ((await countDocuments(tx, "TRIP", trip.id, "POD")) === 0) throw badRequest("Upload a photo of the signed delivery note first.");
-        if (action.otp !== trip.deliveryOtp) throw badRequest("That delivery code is not correct. Ask the receiver for the code.", "OTP_INVALID");
+        const needsCode = trip.load.deliveryOtpRequired;
+        if (needsCode && !action.otp) throw badRequest("Enter the delivery code from the receiver.", "OTP_REQUIRED");
+        if (needsCode && action.otp !== trip.deliveryOtp) throw badRequest("That delivery code is not correct. Ask the receiver for the code.", "OTP_INVALID");
         const now = new Date();
-        const t = await transitionTrip(tx, trip, "DELIVERED", uid, { note: "Delivery code verified, proof of delivery uploaded", at: now });
+        const t = await transitionTrip(tx, trip, "DELIVERED", uid, { note: needsCode ? "Delivery code verified, proof of delivery uploaded" : "Delivered with proof of delivery (no code needed for this load)", at: now });
         await setDueDateOnDelivery(tx, trip.id, now);
         notify({ orgId: trip.load.agencyOrgId }, "Delivered", "Your load was delivered. Please confirm delivery.");
         return t;

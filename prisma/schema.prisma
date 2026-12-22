@@ -184,9 +184,11 @@ model Organization {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  memberships Membership[]
-  creditLine  CreditLine?
-  loads       Load[]
+  memberships    Membership[]
+  creditLine     CreditLine?
+  loads          Load[]
+  clearingAgents ClearingAgent[]
+  reviews        Review[]
 
   @@index([type, verificationStatus])
 }
@@ -243,6 +245,7 @@ model Driver {
   payouts PayoutInstruction[]
   bids  Bid[]
   vehicleChangeRequests VehicleChangeRequest[]
+  reviews Review[]
 
   @@index([verificationStatus])
   @@index([companyName])
@@ -279,7 +282,14 @@ model Load {
   pickupWindowEnd   DateTime
   goodsType         String
   weightTonnes      Float
+  /// Optional cargo size in metres and number of pieces/packages, when the agency gives them.
+  lengthM           Float?
+  widthM            Float?
+  heightM           Float?
+  pieces            Int?
   vehicleType       VehicleType
+  /// The agency chooses whether the driver needs the delivery code to complete delivery (POD photo is always needed).
+  deliveryOtpRequired Boolean     @default(true)
   /// Price the agency posted. The agreed price is Trip.priceMinor (differs when a bid is awarded).
   priceMinor        Int
   currency          String
@@ -331,6 +341,7 @@ model Trip {
   drawdown Drawdown?
   payouts  PayoutInstruction[]
   collections Collection[]
+  reviews  Review[]
 
   @@index([status])
   @@index([driverId])
@@ -563,4 +574,40 @@ model Bid {
 
   @@index([loadId, status])
   @@index([driverId])
+}
+
+/// Customs clearing agent contacts an agency keeps on file (added at sign-up or later). The assigned driver sees them.
+model ClearingAgent {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String?
+  phone     String
+  createdAt DateTime @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, phone])
+}
+
+/// One review per side per trip, written after delivery: the agency rates the driver, the driver rates the agency.
+model Review {
+  id           String   @id @default(cuid())
+  tripId       String
+  /// AGENCY = the agency reviewed the driver; DRIVER = the driver reviewed the agency.
+  authorRole   Role
+  authorUserId String
+  driverId     String
+  orgId        String
+  rating       Int
+  comment      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  trip   Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  driver Driver       @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, authorRole])
+  @@index([driverId, authorRole])
+  @@index([orgId, authorRole])
 }

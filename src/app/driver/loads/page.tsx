@@ -6,6 +6,9 @@ import { capacityFor, vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { Alert } from "@/components/ui/primitives";
 import { AutoRefresh } from "@/components/states";
 import { LoadsBoard } from "./board";
+import { agencyRatings } from "@/modules/reviews/service";
+import { NO_RATING } from "@/modules/reviews/rules";
+import { formatCargo } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Available loads" };
@@ -13,6 +16,7 @@ export const metadata = { title: "Available loads" };
 export default async function DriverLoads() {
   const actor = await requirePageActor(["DRIVER"]);
   const [loads, driver, active] = await Promise.all([listOpenLoads(actor), getDriverById(actor.driverId!), activeTripForDriver(actor.driverId!)]);
+  const ratings = await agencyRatings(loads.map((l) => l.agencyOrgId));
   const blocked =
     actor.verificationStatus !== "VERIFIED"
       ? "Your account is pending verification. You can browse loads but can't accept or bid yet."
@@ -54,6 +58,9 @@ export default async function DriverLoads() {
           distanceMeters: l.distanceMeters,
           durationSeconds: l.durationSeconds,
           agency: l.agency.name,
+          agencyRating: ratings.get(l.agencyOrgId) ?? NO_RATING,
+          cargo: formatCargo(l),
+          deliveryOtpRequired: l.deliveryOtpRequired,
           payLater: l.paymentMethod === "PAY_LATER",
           openBids: l._count.bids,
           myBid: l.bids[0] ?? null,

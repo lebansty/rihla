@@ -8,7 +8,9 @@ import { listBidsForLoad, myBids } from "@/modules/marketplace/bids";
 import { getDriverById, vehicleChangeRequestsForDriver } from "@/modules/fleet/service";
 import { listDocuments } from "@/modules/documents/service";
 import { drawdownsForOrg, getCreditSummary } from "@/modules/credit/service";
-import { getOrganization } from "@/modules/identity/service";
+import { getOrganization, listClearingAgents } from "@/modules/identity/service";
+import { agencyRating, agencyRatings, driverRating, driverRatings, reviewsAbout, tripReviewsFor } from "@/modules/reviews/service";
+import { canReviewTrip, NO_RATING } from "@/modules/reviews/rules";
 import { VEHICLE_TYPES, capacityFor, vehicleLabel } from "@/modules/fleet/vehicleTypes";
 
 /**
@@ -54,7 +56,7 @@ export async function meView(actor: Actor) {
 
 export async function driverHomeView(actor: Actor) {
   const driverId = requireDriver(actor);
-  const [driver, trip, bids, trips] = await Promise.all([getDriverById(driverId), activeTripForDriver(driverId), myBids(actor), listTripsForDriver(driverId)]);
+  const [driver, trip, bids, trips, rating] = await Promise.all([getDriverById(driverId), activeTripForDriver(driverId), myBids(actor), listTripsForDriver(driverId), driverRating(driverId)]);
   const paidMinor = trips.flatMap((t) => t.payouts).filter((p) => p.status === "PAID").reduce((s, p) => s + p.amountMinor, 0);
   return {
     driver: driver && { available: driver.available, vehicleNumber: driver.vehicleNumber, vehicle: vehicleView(driver.vehicleType), rejectionReason: driver.rejectionReason },
@@ -62,17 +64,19 @@ export async function driverHomeView(actor: Actor) {
     activeTrip: trip && hideCodes(actor, trip),
     bids: bids.filter((b) => b.status !== "WITHDRAWN").slice(0, 10),
     earnings: { paidMinor, currency: trips[0]?.load.currency ?? null, completedTrips: trips.filter((t) => t.status === "CLOSED").length },
+    rating,
   };
 }
 
 export async function driverLoadsView(actor: Actor) {
   const driverId = requireDriver(actor);
   const [driver, loads, trip] = await Promise.all([getDriverById(driverId), listOpenLoads(actor), activeTripForDriver(driverId)]);
+  const ratings = await agencyRatings(loads.map((l) => l.agencyOrgId));
   return {
     vehicle: vehicleView(driver?.vehicleType),
     canAccept: actor.verificationStatus === "VERIFIED" && !trip && !!driver?.vehicleType,
     activeTripId: trip?.id ?? null,
-    loads: loads.map((l) => ({ ...l, vehicle: vehicleView(l.vehicleType), myBid: l.bids[0] ?? null, activeBids: l._count.bids, bids: undefined, _count: undefined })),
+    loads: loads.map((l) => ({ ...l, vehicle: vehicleView(l.vehicleType), agencyRating: ratings.get(l.agencyOrgId) ?? NO_RATING, myBid: l.bids[0] ?? null, activeBids: l._count.bids, bids: undefined, _count: undefined })),
   };
 }
 
@@ -84,8 +88,10 @@ export async function driverTripsView(actor: Actor) {
 
 export async function driverProfileView(actor: Actor) {
   const driverId = requireDriver(actor);
-  const [driver, requests, docs] = await Promise.all([getDriverById(driverId), vehicleChangeRequestsForDriver(driverId), listDocuments("DRIVER", driverId)]);
+  const [driver, requests, docs, rating, reviews] = await Promise.all([getDriverById(driverId), vehicleChangeRequestsForDriver(driverId), listDocuments("DRIVER", driverId), driverRating(driverId), reviewsAbout({ driverId })]);
   return {
+    rating,
+    reviews,
     driver: driver && { id: driver.id, name: driver.name, companyName: driver.companyName, licenceNumber: driver.licenceNumber, vehicleNumber: driver.vehicleNumber, vehicle: vehicleView(driver.vehicleType), available: driver.available, verificationStatus: driver.verificationStatus, rejectionReason: driver.rejectionReason },
     vehicleChangeRequests: requests,
     documents: docs.map(docView),
@@ -95,10 +101,17 @@ export async function driverProfileView(actor: Actor) {
 
 // ---------------------------------------------------------------- shared
 
+/** The actor's review of this trip, the other side's review of them, and whether they can review now. */
+export function tripReviews(actor: Actor, trip: { status: string; driverId: string | null; reviews: Parameters<typeof tripReviewsFor>[1] }) {
+  const mine = actor.role === "DRIVER" ? trip.driverId === actor.driverId : actor.role === "AGENCY";
+  return { ...tripReviewsFor(actor, trip.reviews), canReview: mine && canReviewTrip(trip.status, !!trip.driverId) };
+}
+
 export async function tripView(actor: Actor, tripId: string) {
   const trip = await getTripForActor(actor, tripId);
   const docs = await tripDocuments(trip.id);
-  return { trip: hideCodes(actor, trip), documents: docs.map(docView) };
+  const [agencyStars, driverStars] = await Promise.all([agencyRating(trip.load.agencyOrgId), trip.driverId ? driverRating(trip.driverId) : NO_RATING]);
+  return { trip: hideCodes(actor, trip), documents: docs.map(docView), reviews: tripReviews(actor, trip), agencyRating: agencyStars, driverRating: driverStars };
 }
 
 /** Activity feed: the latest trip events on the actor's trips (notifications are not stored separately). */
@@ -130,7 +143,14 @@ export async function agencyLoadView(actor: Actor, loadId: string) {
   requireAgency(actor);
   const trip = await getTripByLoadForActor(actor, loadId);
   const [docs, bids] = await Promise.all([tripDocuments(trip.id), listBidsForLoad(actor, loadId)]);
-  return { trip, documents: docs.map(docView), bids: bids.map((b) => ({ ...b, driver: { ...b.driver, vehicle: vehicleView(b.driver.vehicleType), _count: undefined } })) };
+  const ratings = await driverRatings([...bids.map((b) => b.driverId), ...(trip.driverId ? [trip.driverId] : [])]);
+  return {
+    trip,
+    documents: docs.map(docView),
+    bids: bids.map((b) => ({ ...b, driver: { ...b.driver, vehicle: vehicleView(b.driver.vehicleType), rating: ratings.get(b.driverId) ?? NO_RATING, _count: undefined } })),
+    driverRating: trip.driverId ? (ratings.get(trip.driverId) ?? NO_RATING) : null,
+    reviews: tripReviews(actor, trip),
+  };
 }
 
 export async function postOptionsView(actor: Actor) {
@@ -147,6 +167,6 @@ export async function payLaterView(actor: Actor) {
 
 export async function agencyProfileView(actor: Actor) {
   const orgId = requireAgency(actor);
-  const [org, docs] = await Promise.all([getOrganization(orgId), listDocuments("ORGANIZATION", orgId)]);
-  return { org, documents: docs.map(docView) };
+  const [org, docs, clearingAgents, rating, reviews] = await Promise.all([getOrganization(orgId), listDocuments("ORGANIZATION", orgId), listClearingAgents(orgId), agencyRating(orgId), reviewsAbout({ orgId })]);
+  return { org, documents: docs.map(docView), clearingAgents, rating, reviews };
 }

@@ -208,7 +208,7 @@ export async function dispatchDisbursement(collectionId: string): Promise<void> 
       await db.collection.update({ where: { id: c.id }, data: { status: "FAILED", providerRef: res.ref, failureReason: res.failureReason ?? "Declined by finance partner" } });
       return;
     }
-    const auto = adapter.simulated && config().DEMO_MODE ? new Date(Date.now() + config().PAYOUT_AUTO_COMPLETE_MS) : null;
+    const auto = adapter.simulated ? new Date(Date.now() + config().PAYOUT_AUTO_COMPLETE_MS) : null;
     await db.collection.update({ where: { id: c.id }, data: { providerRef: res.ref, autoProcessAt: auto, failureReason: null } });
     if (res.status === "RECEIVED") await completeDisbursement(c.id, null);
   } catch (e) {

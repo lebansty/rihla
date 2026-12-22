@@ -4,6 +4,8 @@ import '../../core/api.dart';
 import '../../core/format.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
+import '../../ui/clearing_agents.dart';
+import '../../ui/reviews.dart';
 import '../../ui/trip_widgets.dart';
 import '../../ui/widgets.dart';
 import '../common/settings.dart';
@@ -23,7 +25,7 @@ class AgencyProfileScreen extends StatelessWidget {
           final r = await Future.wait([Api.instance.get('/api/me'), Api.instance.get('/api/agency/profile')]);
           return (r[0] as Map, r[1] as Map);
         },
-        builder: (context, data, _) {
+        builder: (context, data, reload) {
           final (me, p) = data;
           final user = me['user'] as Map;
           final org = (p['org'] as Map?) ?? {};
@@ -48,6 +50,14 @@ class AgencyProfileScreen extends StatelessWidget {
                 if (org['rejectionReason'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Banner2(text: org['rejectionReason'] as String, color: RC.danger)),
               ]),
             ),
+            SectionTitle(t(context, 'clearingAgents')),
+            ClearingAgentsCard(
+              agents: (p['clearingAgents'] as List?) ?? [],
+              onChanged: reload,
+              initialDial: dials.firstWhere((d) => d.country == org['countryCode'], orElse: () => dials.first).code,
+            ),
+            SectionTitle(t(context, 'reviews'), trailing: RatingBadge(rating: p['rating'] as Map?, size: 14)),
+            AppCard(child: ReviewList(reviews: (p['reviews'] as List?) ?? [])),
             SectionTitle(t(context, 'documents')),
             AppCard(
               child: Column(children: [

@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/format.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
+import '../../ui/reviews.dart';
 import '../../ui/vehicle_picker.dart';
 import '../../ui/widgets.dart';
 import 'driver_home.dart';
@@ -96,7 +97,10 @@ class LoadCard extends StatelessWidget {
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: Text((load['agency'] as Map?)?['name'] as String? ?? '', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w600))),
+          Flexible(child: Text((load['agency'] as Map?)?['name'] as String? ?? '', overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w600))),
+          const SizedBox(width: 8),
+          RatingBadge(rating: load['agencyRating'] as Map?),
+          const Spacer(),
           if (activeBids > 0) Chip2('$activeBids bid${activeBids == 1 ? '' : 's'}', RC.info),
         ]),
         const SizedBox(height: 10),
@@ -107,6 +111,8 @@ class LoadCard extends StatelessWidget {
           _Meta(Icons.route_outlined, km(load['distanceMeters'] as num?)),
           _Meta(Icons.scale_outlined, '${load['weightTonnes']} t · ${load['goodsType'] ?? ''}'),
           _Meta(vehicleIcon(load['vehicleType'] as String?), (load['vehicle'] as Map?)?['label'] as String? ?? vehicleLabel(load['vehicleType'] as String?)),
+          if (cargoText(load) != null) _Meta(Icons.straighten, cargoText(load)!),
+          if (load['deliveryOtpRequired'] == false) const _Meta(Icons.fact_check_outlined, 'No delivery code'),
         ]),
         const Divider(height: 24),
         Row(children: [

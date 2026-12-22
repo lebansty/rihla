@@ -1,3 +1,4 @@
+/** Test fixture accounts created by `npm run seed` (local development and CI only; never on the server). */
 export const DEMO_IDS = {
   agencyUser: "usr_demo_agency",
   driverUser: "usr_demo_driver",

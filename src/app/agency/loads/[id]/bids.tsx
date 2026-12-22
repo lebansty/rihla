@@ -9,6 +9,7 @@ import { api } from "@/lib/client/api";
 import { toast } from "@/components/toast";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { RatingBadge } from "@/components/reviews";
 
 export interface BidRow {
   id: string;
@@ -20,6 +21,7 @@ export interface BidRow {
   company: string | null;
   vehicle: string;
   completedTrips: number;
+  rating: { average: number | null; count: number };
 }
 
 type AwardResult =
@@ -31,7 +33,7 @@ type AwardResult =
   | { status: "TABBY_REJECTED"; message: string };
 
 /** The agency's bid list with Award, including the re-confirmation steps for bids above the posted price. */
-export function BidList({ loadId, bids, postedMinor, method, open, demo }: { loadId: string; bids: BidRow[]; postedMinor: number; method: string; open: boolean; demo: boolean }) {
+export function BidList({ loadId, bids, postedMinor, method, open }: { loadId: string; bids: BidRow[]; postedMinor: number; method: string; open: boolean }) {
   const router = useRouter();
   const [active, setActive] = useState<string | null>(null);
   const [step, setStep] = useState<AwardResult | null>(null);
@@ -81,7 +83,9 @@ export function BidList({ loadId, bids, postedMinor, method, open, demo }: { loa
           <div key={b.id} className={cn("rounded-lg border p-3", b.status === "AWARDED" ? "border-emerald-300 bg-emerald-50/40" : "border-navy-100")} data-testid="bid-row">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="font-semibold">{b.driverName}</p>
+                <p className="flex flex-wrap items-center gap-2 font-semibold">
+                  {b.driverName} <RatingBadge rating={b.rating} />
+                </p>
                 <p className="text-xs text-slate-500">
                   {b.company ?? "Owner-driver"} · {b.vehicle} · {b.completedTrips} completed trip{b.completedTrips === 1 ? "" : "s"}
                 </p>
@@ -138,7 +142,6 @@ export function BidList({ loadId, bids, postedMinor, method, open, demo }: { loa
                   <div className="space-y-2">
                     <Label htmlFor="award-otp">Enter the code sent to {otpSent}</Label>
                     <OtpInput id="award-otp" value={otp} onChange={setOtp} />
-                    {demo && <p className="text-xs text-amber-800">Demo mode: the code is 123456</p>}
                     <Button size="lg" variant="brand" className="w-full" disabled={otp.length !== 6} loading={busy} onClick={() => award(b.id, { otp })} data-testid="award-confirm-otp">
                       Accept & award
                     </Button>

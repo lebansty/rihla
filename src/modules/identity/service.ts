@@ -2,11 +2,12 @@ import "server-only";
 import type { OtpPurpose, Role, User, VehicleType } from "@prisma/client";
 import { capacityFor } from "@/modules/fleet/vehicleTypes";
 import { db } from "@/lib/db";
-import { conflict, notFound } from "@/lib/http";
+import { badRequest, conflict, forbidden, notFound } from "@/lib/http";
+import type { Actor } from "@/lib/auth/actor";
 import { writeAudit } from "@/lib/audit";
 import { countryForPhone } from "@/lib/phone";
 import { recordDocument, storeUpload, validateUpload } from "@/modules/documents/service";
-import { agencyRegistrationSchema, driverRegistrationSchema } from "./schemas";
+import { agencyRegistrationSchema, clearingAgentSchema, driverRegistrationSchema, MAX_CLEARING_AGENTS } from "./schemas";
 import { issueOtp, verifyOtp } from "./otp";
 
 export { verifyOtp } from "./otp";
@@ -40,6 +41,7 @@ export async function registerAgency(form: FormData): Promise<{ userId: string }
     companyPhone: form.get("companyPhone"),
     contactName: form.get("contactName") || undefined,
     email: form.get("email") || undefined,
+    clearingAgents: parseJsonField(form.get("clearingAgents")),
   });
   if (await findUserByPhone(input.phone)) throw conflict("This number is already registered. Please log in.", "PHONE_TAKEN");
   const vat = await validateUpload(form.get("vatCert"), "VAT certificate");
@@ -72,12 +74,25 @@ export async function registerAgency(form: FormData): Promise<{ userId: string }
       },
     });
     await tx.membership.create({ data: { userId: user.id, orgId: org.id } });
+    if (input.clearingAgents.length) {
+      await tx.clearingAgent.createMany({ data: input.clearingAgents.map((a) => ({ orgId: org.id, name: a.name ?? null, phone: a.phone })) });
+    }
     const base = { ownerType: "ORGANIZATION" as const, ownerId: org.id, uploadedById: user.id, countryCode: country };
     await recordDocument(tx, { ...base, kind: "VAT_CERT", storageKey: vatKey.storageKey, upload: vat });
     await recordDocument(tx, { ...base, kind: "REG_CERT", storageKey: regKey.storageKey, upload: reg });
     await writeAudit(tx, { actorUserId: user.id, action: "REGISTER_AGENCY", entityType: "Organization", entityId: org.id, after: org });
     return { userId: user.id };
   });
+}
+
+/** Multipart forms send lists as a JSON string. Empty = none. */
+function parseJsonField(v: FormDataEntryValue | null): unknown {
+  if (typeof v !== "string" || !v.trim()) return undefined;
+  try {
+    return JSON.parse(v);
+  } catch {
+    throw badRequest("The clearing agents list could not be read. Please try again.");
+  }
 }
 
 export async function registerDriver(form: FormData): Promise<{ userId: string }> {
@@ -133,4 +148,38 @@ export async function getOrganization(orgId: string) {
 
 export async function getUserById(userId: string): Promise<User | null> {
   return db.user.findUnique({ where: { id: userId } });
+}
+
+// ---------------------------------------------------------------- clearing agents
+
+function requireAgencyOrg(actor: Actor): string {
+  if (actor.role !== "AGENCY" || !actor.orgId) throw forbidden();
+  return actor.orgId;
+}
+
+export async function listClearingAgents(orgId: string) {
+  return db.clearingAgent.findMany({ where: { orgId }, orderBy: { createdAt: "asc" } });
+}
+
+/** Add a clearing agent to the actor's agency (sign-up adds the first ones; this is for later). */
+export async function addClearingAgent(actor: Actor, raw: unknown) {
+  const orgId = requireAgencyOrg(actor);
+  const input = clearingAgentSchema.parse(raw);
+  return db.$transaction(async (tx) => {
+    if ((await tx.clearingAgent.count({ where: { orgId } })) >= MAX_CLEARING_AGENTS) throw badRequest(`You can keep at most ${MAX_CLEARING_AGENTS} clearing agents. Remove one first.`);
+    if (await tx.clearingAgent.findUnique({ where: { orgId_phone: { orgId, phone: input.phone } } })) throw conflict("This clearing agent number is already on your list.", "DUPLICATE");
+    const agent = await tx.clearingAgent.create({ data: { orgId, name: input.name ?? null, phone: input.phone } });
+    await writeAudit(tx, { actorUserId: actor.userId, action: "CLEARING_AGENT_ADDED", entityType: "Organization", entityId: orgId, after: agent });
+    return agent;
+  });
+}
+
+export async function removeClearingAgent(actor: Actor, agentId: string): Promise<void> {
+  const orgId = requireAgencyOrg(actor);
+  await db.$transaction(async (tx) => {
+    const agent = await tx.clearingAgent.findUnique({ where: { id: agentId } });
+    if (!agent || agent.orgId !== orgId) throw notFound("Clearing agent not found");
+    await tx.clearingAgent.delete({ where: { id: agentId } });
+    await writeAudit(tx, { actorUserId: actor.userId, action: "CLEARING_AGENT_REMOVED", entityType: "Organization", entityId: orgId, before: agent });
+  });
 }

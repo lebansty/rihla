@@ -5,7 +5,6 @@ import { requirePageActor } from "@/lib/auth/actor";
 import { AppError } from "@/lib/http";
 import { getTripByLoadForActor, tripDocuments } from "@/modules/trips/service";
 import { listBidsForLoad } from "@/modules/marketplace/bids";
-import { config } from "@/lib/config";
 import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { PageHeader } from "@/components/shell";
 import { Alert, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
@@ -17,9 +16,12 @@ import { AutoRefresh } from "@/components/states";
 import { LiveTracking } from "@/components/tracking";
 import { RouteMap } from "@/components/map";
 import { formatMoney } from "@/lib/money";
-import { formatDate, formatDateTime, shortPlace } from "@/lib/format";
+import { formatCargo, formatDate, formatDateTime, shortPlace } from "@/lib/format";
 import { formatDuration, formatKm, isLatLngArray, type LatLng } from "@/lib/geo/geo";
 import { getT } from "@/lib/i18n/server";
+import { driverRatings, tripReviewsFor } from "@/modules/reviews/service";
+import { canReviewTrip, NO_RATING } from "@/modules/reviews/rules";
+import { RatingBadge, TripReviewCard } from "@/components/reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +40,9 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
   const { load, driver, drawdown, payouts, collections } = trip;
   const tabbyResult = (await searchParams).tabby;
   const bids = await listBidsForLoad(actor, load.id);
+  const ratings = await driverRatings([...bids.map((b) => b.driverId), ...(driver ? [driver.id] : [])]);
+  const reviews = tripReviewsFor(actor, trip.reviews);
+  const cargo = formatCargo(load);
   const bidRows = bids.map((b) => ({
     id: b.id,
     amountMinor: b.amountMinor,
@@ -48,6 +53,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
     company: b.driver.companyName,
     vehicle: `${b.driver.vehicleNumber} · ${vehicleLabel(b.driver.vehicleType)}`,
     completedTrips: b.completedTrips,
+    rating: ratings.get(b.driverId) ?? NO_RATING,
   }));
   const shownCollections = collections.filter((c) => !(c.source === "TABBY" && (c.status === "CANCELLED" || c.status === "FAILED") && collections.some((x) => x.source === "TABBY" && x.createdAt > c.createdAt)));
   const route: LatLng[] = isLatLngArray(load.routeGeometry) ? load.routeGeometry : [];
@@ -56,7 +62,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
   const tracking = ["ACCEPTED", "AT_PICKUP", "IN_TRANSIT", "AT_DROP", "DELIVERED", "POD_VERIFIED", "CLOSED", "DISPUTED"].includes(trip.status) && trip.status !== "ACCEPTED";
   const awaitingTabby = trip.status === "AWAITING_PAYMENT";
   const showPickupOtp = ["POSTED", "ACCEPTED", "AT_PICKUP"].includes(trip.status) && !trip.pickupVerifiedAt;
-  const showDeliveryOtp = !!trip.pickupVerifiedAt && ["AT_PICKUP", "IN_TRANSIT", "AT_DROP"].includes(trip.status);
+  const showDeliveryOtp = load.deliveryOtpRequired && !!trip.pickupVerifiedAt && ["AT_PICKUP", "IN_TRANSIT", "AT_DROP"].includes(trip.status);
   const cancellable = ["AWAITING_PAYMENT", "POSTED", "ACCEPTED", "AT_PICKUP"].includes(trip.status) && !trip.pickupVerifiedAt;
   const confirmBy = trip.deliveredAt ? new Date(trip.deliveredAt.getTime() + 24 * 3600_000) : null;
 
@@ -70,7 +76,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
         title={`${shortPlace(load.pickupAddress)} → ${shortPlace(load.dropAddress)}`}
         subtitle={
           <span>
-            {load.goodsType} · {load.weightTonnes} t · {vehicleLabel(load.vehicleType)} · {formatKm(load.distanceMeters)} · ~{formatDuration(load.durationSeconds)} · pickup {formatDateTime(load.pickupWindowStart, actor.timezone)}
+            {load.goodsType} · {load.weightTonnes} t{cargo ? ` · ${cargo}` : ""} · {vehicleLabel(load.vehicleType)} · {formatKm(load.distanceMeters)} · ~{formatDuration(load.durationSeconds)} · pickup {formatDateTime(load.pickupWindowStart, actor.timezone)}
           </span>
         }
         actions={<TripStatusChip status={trip.status} className="px-3 py-1 text-sm" />}
@@ -142,7 +148,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
                 <span className="text-xs text-slate-500">Your price: {formatMoney(load.priceMinor, load.currency)}</span>
               </CardHeader>
               <CardContent>
-                <BidList loadId={load.id} bids={bidRows} postedMinor={load.priceMinor} method={load.paymentMethod} open={trip.status === "POSTED"} demo={config().DEMO_MODE} />
+                <BidList loadId={load.id} bids={bidRows} postedMinor={load.priceMinor} method={load.paymentMethod} open={trip.status === "POSTED"} />
               </CardContent>
             </Card>
           )}
@@ -160,6 +166,14 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
         <div className="space-y-6">
           {showPickupOtp && <OtpDisplay label={t("agency.pickupOtp")} code={trip.pickupOtp} help={t("agency.pickupOtpHelp")} testId="pickup-otp" />}
           {showDeliveryOtp && <OtpDisplay label={t("agency.deliveryOtp")} code={trip.deliveryOtp} help={t("agency.deliveryOtpHelp")} testId="delivery-otp" />}
+          {!load.deliveryOtpRequired && !["CANCELLED", "CLOSED"].includes(trip.status) && (
+            <Alert tone="info">
+              <span className="font-semibold">Delivery without a code.</span> The driver completes delivery with a photo of the signed delivery note. Check it before you confirm.
+            </Alert>
+          )}
+          {driver && (
+            <TripReviewCard tripId={trip.id} subject="the driver" mine={reviews.mine} theirs={reviews.theirs} canReview={canReviewTrip(trip.status, true)} />
+          )}
 
           <Card>
             <CardHeader>
@@ -169,6 +183,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
               {driver ? (
                 <div className="space-y-2 text-sm" data-testid="assigned-driver">
                   <p className="text-base font-semibold">{driver.name}</p>
+                  <RatingBadge rating={ratings.get(driver.id) ?? NO_RATING} />
                   <p className="flex items-center gap-2">
                     <Phone className="size-4 text-slate-400" />
                     <a className="text-brand-700 underline" href={`tel:${driver.user.phone}`}>

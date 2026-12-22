@@ -2,11 +2,9 @@ import "server-only";
 import { z } from "zod";
 import type { LocationPing, TripStatus } from "@prisma/client";
 import { db, type Db } from "@/lib/db";
-import { config } from "@/lib/config";
-import { AppError, badRequest, forbidden, notFound } from "@/lib/http";
+import { AppError, forbidden, notFound } from "@/lib/http";
 import type { Actor } from "@/lib/auth/actor";
-import { bearing, isLatLngArray, remainingAlongRoute, resample, type LatLng } from "@/lib/geo/geo";
-import { recordTripEvent, transitionTrip } from "@/modules/trips/service";
+import { isLatLngArray, remainingAlongRoute, type LatLng } from "@/lib/geo/geo";
 import { ACTIVE_TRIP_STATUSES, MOVING_STATUSES } from "@/modules/trips/stateMachine";
 
 export const pingBatchSchema = z.object({
@@ -104,50 +102,6 @@ export async function getTrackSnapshot(actor: Actor, tripId: string, since?: Dat
     simulating: await simulationRunning(db, tripId),
     tripUpdatedAt: t.updatedAt.toISOString(),
   };
-}
-
-/**
- * Demo only: replay the planned OSRM route as GPS pings at accelerated speed (a 2-hour drive in ~60 s).
- * Pings are written up-front with future timestamps; readers only ever see pings whose time has come,
- * so the replay keeps running even if the phone screen locks.
- */
-export async function simulateTrip(actor: Actor, tripId: string): Promise<{ seconds: number; points: number }> {
-  if (!config().DEMO_MODE) throw forbidden("Trip simulation is only available in demo mode");
-  const t = await loadTrip(tripId);
-  if (actor.role === "DRIVER" ? t.driverId !== actor.driverId : actor.role !== "ADMIN") throw forbidden();
-  const route: LatLng[] = isLatLngArray(t.load.routeGeometry) && t.load.routeGeometry.length > 1 ? t.load.routeGeometry : [[t.load.pickupLat, t.load.pickupLng], [t.load.dropLat, t.load.dropLng]];
-
-  const seconds = config().SIMULATION_SECONDS;
-  const points = Math.max(30, seconds * 2);
-  const path = resample(route, points);
-  const realSpeed = t.load.durationSeconds > 0 ? t.load.distanceMeters / t.load.durationSeconds : 12.5;
-  const start = Date.now() + 500;
-  const step = (seconds * 1000) / (points - 1);
-
-  await db.$transaction(async (tx) => {
-    const trip = await tx.trip.findUniqueOrThrow({ where: { id: tripId } });
-    if (trip.status === "AT_PICKUP") {
-      if (!trip.pickupVerifiedAt) throw badRequest("Verify the pickup code first, then simulate the trip.");
-      await transitionTrip(tx, trip, "IN_TRANSIT", actor.userId, { note: "Trip started (demo simulation)" });
-    } else if (trip.status !== "IN_TRANSIT") {
-      throw badRequest("Simulation runs while the truck is loaded and in transit.");
-    }
-    await tx.locationPing.deleteMany({ where: { tripId, simulated: true, recordedAt: { gt: new Date() } } });
-    await tx.locationPing.createMany({
-      data: path.map((p, i) => ({
-        tripId,
-        lat: p[0],
-        lng: p[1],
-        accuracy: 8,
-        speed: realSpeed,
-        heading: i < path.length - 1 ? bearing(p, path[i + 1]) : null,
-        recordedAt: new Date(start + i * step),
-        simulated: true,
-      })),
-    });
-    await recordTripEvent(tx, { tripId, type: "SIMULATION_STARTED", note: `Demo: replaying the route as GPS in ${seconds} s`, actorUserId: actor.userId });
-  });
-  return { seconds, points };
 }
 
 /** Stop a running replay (e.g. the driver taps 'Arrived at drop' early). */

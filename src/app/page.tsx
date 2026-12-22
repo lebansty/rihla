@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, Banknote, MapPinned, ShieldCheck, Truck, Building2 } from "lucide-react";
+import { BadgeCheck, Banknote, MapPinned, ShieldCheck, Truck, Building2 } from "lucide-react";
 import { Logo } from "@/components/brand";
 import { LangToggle } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,6 @@ import { getT } from "@/lib/i18n/server";
 
 export default async function Landing() {
   const t = await getT();
-  const demo = process.env.DEMO_MODE !== "false";
   return (
     <div className="min-h-[calc(100dvh-28px)] bg-gradient-to-b from-navy-900 via-navy-900 to-navy-800 text-white">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5">
@@ -42,11 +41,6 @@ export default async function Landing() {
           <p className="mt-6 flex max-w-lg items-start gap-2 text-sm text-navy-100/80">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand-400" /> {t("landing.moneyRule")}
           </p>
-          {demo && (
-            <Link href="/investor" className="mt-6 inline-flex items-center gap-1 text-sm font-semibold text-brand-400 hover:underline">
-              Investor dashboard (demo data) <ArrowRight className="size-4 rtl-flip" />
-            </Link>
-          )}
         </div>
         <div className="grid gap-4 self-center">
           {[

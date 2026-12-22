@@ -2,6 +2,9 @@ import { z } from "zod";
 import { capacityFor, VEHICLE_TYPE_VALUES } from "@/modules/fleet/vehicleTypes";
 
 const lat = z.number().min(-90).max(90);
+/** Optional cargo dimension in metres (empty / 0 = not given). */
+const metres = (label: string) =>
+  z.preprocess((v) => (v === "" || v === null || v === 0 ? undefined : v), z.number().positive(`${label} must be more than 0`).max(30, `${label}: at most 30 m`).optional());
 const lng = z.number().min(-180).max(180);
 
 export const postLoadSchema = z
@@ -12,7 +15,14 @@ export const postLoadSchema = z
     pickupWindowEnd: z.coerce.date(),
     goodsType: z.string().trim().min(2, "Describe the goods").max(80),
     weightTonnes: z.number().positive("Weight must be more than 0").max(250, "Max 250 tonnes"),
+    lengthM: metres("Length"),
+    widthM: metres("Width"),
+    heightM: metres("Height"),
+    /** Number of pieces / packages (optional). */
+    pieces: z.preprocess((v) => (v === "" || v === null || v === 0 ? undefined : v), z.number().int("Pieces must be a whole number").positive().max(100_000, "At most 100,000 pieces").optional()),
     vehicleType: z.enum(VEHICLE_TYPE_VALUES, { message: "Choose the vehicle you need" }),
+    /** Whether the driver needs the receiver's delivery code to complete delivery. Defaults to yes. */
+    deliveryOtpRequired: z.boolean().default(true),
     /** Price in major units (e.g. rupees); converted to minor units on the server. */
     price: z.number().positive("Enter a price").max(10_000_000),
     paymentMethod: z.enum(["PAY_LATER", "DIRECT", "TABBY"]),

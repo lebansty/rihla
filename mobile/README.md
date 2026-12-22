@@ -14,8 +14,6 @@ flutter run --dart-define=API_BASE=http://192.168.1.20:3000   # a real phone on 
 flutter run --dart-define=API_BASE=https://demo.rihlatrans.tech  # the live site
 ```
 
-- **Live site:** on first launch the app asks once for the site access username and password (the live site's
-  password). It keeps them in secure storage. A local server has no site password, so the app skips that screen.
 - **Logging in:** use your phone number and the 6-digit code. If the account has an email and the server has `SMTP_*`
   set, the code is emailed. The app has no demo shortcuts.
 
@@ -49,7 +47,7 @@ flutter test
 
 | Folder | What is there |
 |---|---|
-| `lib/core/` | `config.dart` (API_BASE), `api.dart` (headers, errors, 600 ms minimum for actions), `session.dart` (token, site password, language, theme), `theme.dart` (design tokens, light/dark), `format.dart` (money, dates, statuses, vehicles, phones), `l10n.dart` (en/ar) |
+| `lib/core/` | `config.dart` (API_BASE), `api.dart` (headers, errors, 600 ms minimum for actions), `session.dart` (token, language, theme), `theme.dart` (design tokens, light/dark), `format.dart` (money, dates, statuses, vehicles, phones), `l10n.dart` (en/ar) |
 | `lib/ui/` | Shared widgets: `ActionButton` (spinner ≥ 600 ms → ✓ → toast), cards, chips, OTP boxes, empty/error/loading states, map, vehicle picker, trip widgets |
 | `lib/features/auth/` | Splash, site access, welcome, login + OTP, driver and agency sign-up |
 | `lib/features/driver/` | Home, load board + bid sheet, trip (pickup → GPS → POD), earnings, profile + vehicle change |
@@ -57,8 +55,8 @@ flutter test
 | `lib/features/common/` | Notifications, settings (language, appearance, log out) |
 
 How the app works:
-- **Session:** the app sends `X-Rihla-Client: mobile` and its session as `X-Rihla-Token`. On the live site,
-  `Authorization` carries the site password.
+- **Session:** the app sends `X-Rihla-Client: mobile` and its session as `X-Rihla-Token`. The live site has no
+  site password any more.
 - **GPS:** a driver's phone sends its position every 15 s from arrival at pickup until arrival at drop (the statuses the
   server accepts), only while the trip screen is open. Positions that fail to send are queued and sent with the next one.
 - **Live tracking:** the agency's load screen asks the server for the truck's position every 5 s.

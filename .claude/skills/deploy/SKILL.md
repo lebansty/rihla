@@ -30,8 +30,8 @@ Commit and push only when the user asks; each push to main is a production deplo
   (SSH works from this PC; only GitHub's runners are blocked).
 
 ## Server layout (`/opt/rihla`, owned by `deploy`)
-- `.env` (mode 600) — APP_URL, SESSION_SECRET, POSTGRES_PASSWORD, DEMO_MODE, R2_*, APP_IMAGE, …
-- `Caddyfile` — `demo.rihlatrans.tech`, automatic HTTPS (Let's Encrypt), `basic_auth` user `investor`,
+- `.env` (mode 600) — APP_URL, SESSION_SECRET, POSTGRES_PASSWORD, R2_*, SMS_PROVIDER + TWILIO_*, APP_IMAGE, … (never TEST_OTP_CODE)
+- `Caddyfile` — `demo.rihlatrans.tech`, automatic HTTPS (Let's Encrypt), public (no basic_auth since 2026-12-22),
   `reverse_proxy app:3000 { flush_interval -1 }` (needed for SSE), noindex headers.
 - `docker-compose.yml` and `autodeploy.sh` are NOT synced automatically. After changing the repo copies, copy them
   over with `scp -i ~/.ssh/rihla_deploy_ci <file> deploy@191.215.57.23:/opt/rihla/`. The systemd units are
@@ -56,17 +56,8 @@ $S "sed -E 's/=.*/=…/' /opt/rihla/.env"                            # list env 
   container never sees, so `caddy reload` says "config is unchanged". Write in place (`cat new > Caddyfile`) and
   reload, or `docker compose restart caddy`. Always check the hash is 60 chars before writing: an empty hash
   crash-loops Caddy and takes the whole site down.
-- **Change the site password:** the user runs this ONE line as root in /opt/rihla (one line, because a pasted
-  block makes `read` swallow the next line as the password; the password never passes through Claude):
-  `read -rsp "New site password: " P && echo && H=$(docker run --rm caddy:2-alpine caddy hash-password --plaintext "$P") && unset P && [ ${#H} -eq 60 ] && cp Caddyfile Caddyfile.bak && sed -E "s|(investor )\\\$2[aby]\\\$[^ ]+|\1$H|" Caddyfile.bak > Caddyfile && docker compose restart caddy && echo DONE || echo "NOTHING CHANGED"`
-  Afterwards the phone/PC must close all tabs (incl. Incognito) so the browser drops the old cached password.
-- **Debug a login problem:** temporarily add `log { output stdout; format json }` to the site block (Caddy
-  redacts the Authorization header), then read `docker compose logs caddy` for `status`, `user_id` and duration
-  (~1 s = password checked and wrong; 0 s = no password sent). Remove it afterwards.
-- **Live smoke test:** `curl -s -o /dev/null -w '%{http_code}' https://demo.rihlatrans.tech/` → 401;
-  with `-u investor:<pw>` → 200. To run the full e2e against live, use a temporary Playwright config that adds
-  `use.httpCredentials`, run only `-g "end to end"`, then delete the config. It leaves an extra trip, so
-  tell the user to press admin "Reset demo" afterwards.
+- **Live smoke test:** `curl -s -o /dev/null -w '%{http_code}' https://demo.rihlatrans.tech/login` → 200.
+  Never run the e2e or `npm run seed` against live: the live DB holds real users only (seeding refuses in production).
 
 ## Rollback
 Preferred: `git revert <bad sha>` and push (a full pipeline run, about 8 min).

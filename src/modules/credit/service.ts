@@ -79,7 +79,7 @@ export async function dispatchDrawdown(drawdownId: string): Promise<void> {
     currency: dd.currency,
     tenorDays: dd.tenorDays,
   });
-  const auto = config().DEMO_MODE ? new Date(Date.now() + config().DRAWDOWN_AUTO_APPROVE_MS) : null;
+  const auto = adapter.simulated ? new Date(Date.now() + config().DRAWDOWN_AUTO_APPROVE_MS) : null;
   await db.drawdown.update({ where: { id: dd.id }, data: { lenderLoanRef: res.lenderLoanRef, autoProcessAt: auto } });
   if (res.status === "APPROVED") await approveDrawdown(dd.id, null);
   if (res.status === "REJECTED") await rejectDrawdown(dd.id, null, "Declined by finance partner");
@@ -99,7 +99,7 @@ async function logTripEvent(tx: Db, tripId: string, type: string, note: string, 
   await recordTripEvent(tx, { tripId, type, note, actorUserId });
 }
 
-/** Lender approves (auto in demo mode within the limit, or manually in the lender console). */
+/** Lender approves (automatically while the finance partner is simulated, or manually in the lender console). */
 export async function approveDrawdown(drawdownId: string, actorUserId: string | null): Promise<void> {
   await db.$transaction(async (tx) => {
     const dd = await tx.drawdown.findUnique({ where: { id: drawdownId }, include: { creditLine: true } });

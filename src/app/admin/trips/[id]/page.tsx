@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Zap } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { requirePageActor } from "@/lib/auth/actor";
 import { AppError } from "@/lib/http";
 import { getTripForActor, tripDocuments } from "@/modules/trips/service";
@@ -17,7 +17,8 @@ import { DocViewer } from "@/components/doc-viewer";
 import { AutoRefresh } from "@/components/states";
 import { LiveTracking } from "@/components/tracking";
 import { formatMoney } from "@/lib/money";
-import { formatDate, formatDateTime, shortId, shortPlace } from "@/lib/format";
+import { formatCargo, formatDate, formatDateTime, shortId, shortPlace } from "@/lib/format";
+import { Stars } from "@/components/reviews";
 import { isLatLngArray, type LatLng } from "@/lib/geo/geo";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +46,6 @@ export default async function AdminTrip({ params }: { params: Promise<{ id: stri
   ]);
   const { load, driver, drawdown, payouts, collections } = trip;
   const route: LatLng[] = isLatLngArray(load.routeGeometry) ? load.routeGeometry : [];
-  const demo = process.env.DEMO_MODE !== "false";
   const endpoint = `/api/trips/${trip.id}/action`;
 
   return (
@@ -56,15 +56,10 @@ export default async function AdminTrip({ params }: { params: Promise<{ id: stri
       </Link>
       <PageHeader
         title={`Trip #${shortId(trip.id)} · ${shortPlace(load.pickupAddress)} → ${shortPlace(load.dropAddress)}`}
-        subtitle={`${load.agency.name} · ${driver?.name ?? "no driver"} · ${load.goodsType} · ${load.weightTonnes} t · ${vehicleLabel(load.vehicleType)}`}
+        subtitle={`${load.agency.name} · ${driver?.name ?? "no driver"} · ${load.goodsType} · ${load.weightTonnes} t${formatCargo(load) ? ` · ${formatCargo(load)}` : ""} · ${vehicleLabel(load.vehicleType)} · ${load.deliveryOtpRequired ? "delivery code" : "no delivery code"}`}
         actions={
           <div className="flex flex-wrap items-start gap-2">
             <TripStatusChip status={trip.status} className="px-3 py-1 text-sm" />
-            {demo && (trip.status === "IN_TRANSIT" || (trip.status === "AT_PICKUP" && trip.pickupVerifiedAt)) && (
-              <ActionButton endpoint={`/api/trips/${trip.id}/simulate`} variant="outline" className="border-amber-400 bg-amber-50 text-amber-900" success="Trip simulated" data-testid="admin-simulate">
-                <Zap /> Simulate trip
-              </ActionButton>
-            )}
           </div>
         }
       />
@@ -216,6 +211,23 @@ export default async function AdminTrip({ params }: { params: Promise<{ id: stri
                       </span>
                     </span>
                     <BidStatusChip status={b.status} />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+          {trip.reviews.length > 0 && (
+            <Card data-testid="admin-reviews">
+              <CardHeader>
+                <CardTitle>Reviews</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {trip.reviews.map((r) => (
+                  <div key={r.id} className="border-t border-navy-50 pt-2 first:border-0 first:pt-0">
+                    <p className="flex items-center gap-2">
+                      <span className="font-semibold">{r.authorRole === "AGENCY" ? "Agency → driver" : "Driver → agency"}</span> <Stars value={r.rating} />
+                    </p>
+                    {r.comment && <p className="text-slate-600">“{r.comment}”</p>}
                   </div>
                 ))}
               </CardContent>

@@ -16,10 +16,6 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
 
-  if (pathname === "/investor" && process.env.DEMO_MODE === "false" && session?.role !== "ADMIN") {
-    return NextResponse.redirect(new URL("/login", req.url));
-  }
-
   const area = AREAS.find(([prefix]) => pathname === prefix || pathname.startsWith(prefix + "/"));
   if (area) {
     if (!session) {
@@ -37,5 +33,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/login", "/investor", "/agency/:path*", "/driver/:path*", "/admin/:path*", "/lender/:path*"],
+  matcher: ["/", "/login", "/agency/:path*", "/driver/:path*", "/admin/:path*", "/lender/:path*"],
 };

@@ -141,7 +141,7 @@ async function wipeDemoData(prisma: PrismaClient): Promise<void> {
   await prisma.$transaction([
     // No CASCADE: if a new table ever references these, the reset fails loudly instead of silently wiping it.
     prisma.$executeRawUnsafe(
-      `TRUNCATE "Bid","Collection","LedgerEntry","AuditLog","Otp","LocationPing","TripEvent","Repayment","PayoutInstruction","Drawdown","Trip","Load"`,
+      `TRUNCATE "Review","Bid","Collection","LedgerEntry","AuditLog","Otp","LocationPing","TripEvent","Repayment","PayoutInstruction","Drawdown","Trip","Load"`,
     ),
     prisma.vehicleChangeRequest.deleteMany({ where: { driverId: { startsWith: DEMO_PREFIX.driver } } }),
     prisma.document.deleteMany({ where: demoDocs }),
@@ -183,6 +183,13 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
     await prisma.membership.create({ data: { userId: a.userId, orgId: a.id } });
     await putDoc(prisma, "ORGANIZATION", a.id, "VAT_CERT", await samplePdf("VAT / GST registration certificate", [`Company: ${a.name}`, `VAT number: ${a.vat}`, "Issued by: Sample Tax Authority (fictional)"]), "application/pdf", a.country, verified);
     await putDoc(prisma, "ORGANIZATION", a.id, "REG_CERT", await samplePdf("Certificate of incorporation", [`Company: ${a.name}`, `Registration no: ${a.reg}`, "Registrar: Sample Registry (fictional)"]), "application/pdf", a.country, verified);
+    // Clearing agents for customs paperwork (cascade-deleted with the demo org on reset).
+    await prisma.clearingAgent.createMany({
+      data: (a.country === "AE"
+        ? [{ name: "Jebel Ali Clearing (Demo)", phone: "+97140000101" }, { name: "Port Rashid Customs Desk (Demo)", phone: "+97140000102" }]
+        : [{ name: "Nhava Sheva Clearing (Demo)", phone: "+912200000101" }]
+      ).map((c) => ({ orgId: a.id, ...c })),
+    });
     if (verified) {
       const cl = await prisma.creditLine.create({ data: { orgId: a.id, limitMinor: a.limit, currency: a.currency, allowedTenors: a.tenors, countryCode: a.country } });
       creditLineIds[a.id] = cl.id;
@@ -223,6 +230,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
   const driverById = Object.fromEntries(drivers.map((d) => [d.id, d]));
   let overdueMade = 0;
   let count = 0;
+  const closedTrips: { tripId: string; driverId: string; orgId: string; at: number }[] = [];
 
   const pick = <T,>(arr: T[]) => arr[Math.floor(r() * arr.length)];
   const pickCorridor = () => {
@@ -458,7 +466,7 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
       const corridor = CORRIDORS[ci];
       const weekStart = now - (8 - w) * 7 * DAY;
       const createdAt = Math.min(weekStart + r() * 7 * DAY, now - 4 * DAY);
-      await createTrip({
+      const done = await createTrip({
         corridor,
         agencyId: pick(plan.agencies),
         driverId: pick(plan.drivers),
@@ -467,8 +475,27 @@ export async function seedDemo(prisma: PrismaClient): Promise<{ trips: number }>
         payLater: r() < 0.78,
         tenor: pick([30, 30, 45, 60]),
       });
+      closedTrips.push({ tripId: done.trip.id, driverId: done.trip.driverId!, orgId: done.load.agencyOrgId, at: createdAt + 2 * DAY });
     }
   }
+
+  // ---------- reviews on most closed trips, both ways (mostly good, a few honest 3s)
+  const AGENCY_SAYS = ["On time and careful with the cartons.", "Good communication on the way.", "Arrived a little late but goods were fine.", null, "Very professional, will book again."];
+  const DRIVER_SAYS = ["Loading was quick, payment came on time.", "Clear instructions and documents ready.", "Had to wait 2 hours at pickup.", null, "Good agency to work with."];
+  const reviewRows = closedTrips
+    .filter(() => r() < 0.8)
+    .flatMap((t) => {
+      const ra = r() < 0.15 ? 3 : r() < 0.5 ? 4 : 5;
+      const rd = r() < 0.15 ? 3 : r() < 0.5 ? 4 : 5;
+      const at = new Date(t.at);
+      const agencyUser = agencies.find((a) => a.id === t.orgId)!.userId;
+      const driverUser = driverById[t.driverId].userId;
+      return [
+        { tripId: t.tripId, authorRole: "AGENCY" as const, authorUserId: agencyUser, driverId: t.driverId, orgId: t.orgId, rating: ra, comment: ra === 3 ? AGENCY_SAYS[2] : pick(AGENCY_SAYS), createdAt: at, updatedAt: at },
+        ...(r() < 0.75 ? [{ tripId: t.tripId, authorRole: "DRIVER" as const, authorUserId: driverUser, driverId: t.driverId, orgId: t.orgId, rating: rd, comment: rd === 3 ? DRIVER_SAYS[2] : pick(DRIVER_SAYS), createdAt: at, updatedAt: at }] : []),
+      ];
+    });
+  if (reviewRows.length) await prisma.review.createMany({ data: reviewRows });
 
   // ---------- live / recent trips (so the live map and queues have something to show)
   const mk = (key: string) => CORRIDORS.find((c) => c.key === key)!;

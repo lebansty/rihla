@@ -38,3 +38,15 @@ export function shortPlace(address: string): string {
 export function shortId(id: string): string {
   return id.slice(-6).toUpperCase();
 }
+
+/** Optional cargo size and piece count, e.g. "4 × 2.2 × 1.8 m · 24 pieces". Null when none were given. */
+export function formatCargo(l: { lengthM?: number | null; widthM?: number | null; heightM?: number | null; pieces?: number | null }): string | null {
+  const dims = [l.lengthM, l.widthM, l.heightM];
+  const parts: string[] = [];
+  if (dims.some((d) => d != null)) {
+    const fmt = (d: number | null | undefined) => (d == null ? "?" : String(Math.round(d * 100) / 100));
+    parts.push(`${dims.map(fmt).join(" × ")} m (L × W × H)`);
+  }
+  if (l.pieces != null) parts.push(`${l.pieces} piece${l.pieces === 1 ? "" : "s"}`);
+  return parts.length ? parts.join(" · ") : null;
+}

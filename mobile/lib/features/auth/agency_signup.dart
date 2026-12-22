@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
 import '../../core/format.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
+import '../../ui/clearing_agents.dart';
 import '../../ui/widgets.dart';
 import 'auth_widgets.dart';
 
@@ -24,6 +27,7 @@ class _AgencySignupScreenState extends State<AgencySignupScreen> {
   String _phone = '';
   String _companyPhone = '';
   String? _vatCert, _regCert;
+  final List<Agent> _agents = [];
   String? _sentTo;
 
   static const _titles = ['Company', 'Contact', 'Documents', 'Verify'];
@@ -51,6 +55,7 @@ class _AgencySignupScreenState extends State<AgencySignupScreen> {
       'companyPhone': _companyPhone,
       if (_contact.text.trim().isNotEmpty) 'contactName': _contact.text.trim(),
       if (_email.text.trim().isNotEmpty) 'email': _email.text.trim(),
+      if (_agents.isNotEmpty) 'clearingAgents': jsonEncode(_agents),
       'otp': code,
     }, {
       'vatCert': _vatCert!,
@@ -83,6 +88,23 @@ class _AgencySignupScreenState extends State<AgencySignupScreen> {
             decoration: InputDecoration(labelText: '${t(context, 'email')} (${t(context, 'optional')})', helperText: t(context, 'emailHelp'), errorText: _emailOk ? null : 'Enter a valid email'),
             onChanged: (_) => setState(() {}),
           ),
+          SectionTitle('${t(context, 'clearingAgents')} (${t(context, 'optional')})'),
+          Text('Customs clearing agents you work with. Add as many as you need; you can change them later in your profile.', style: TextStyle(fontSize: 13, color: context.rc.muted)),
+          for (final a in _agents) AgentTile(agent: a, onRemove: () async => setState(() => _agents.remove(a))),
+          if (_agents.length < 10) ...[
+            const SizedBox(height: 8),
+            AddAgentForm(
+              initialDial: _phone.startsWith('+971') ? '+971' : _phone.startsWith('+966') ? '+966' : '+91',
+              onAdd: (a) async {
+                if (_agents.any((x) => x['phone'] == a['phone'])) {
+                  toast('This number is already on the list', error: true);
+                  return false;
+                }
+                setState(() => _agents.add(a));
+                return true;
+              },
+            ),
+          ],
         ],
       2 => [
           DocPicker(label: 'VAT / GST certificate', path: _vatCert, onPicked: (p) => setState(() => _vatCert = p)),

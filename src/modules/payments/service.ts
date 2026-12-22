@@ -79,7 +79,7 @@ export async function dispatchPayout(payoutId: string): Promise<void> {
       await db.payoutInstruction.update({ where: { id: p.id }, data: { status: "FAILED", lenderTxnRef: res.lenderTxnRef, failureReason: res.failureReason ?? "Rejected by the payout bank" } });
       return;
     }
-    const auto = adapter.simulated && config().DEMO_MODE ? new Date(Date.now() + config().PAYOUT_AUTO_COMPLETE_MS) : null;
+    const auto = adapter.simulated ? new Date(Date.now() + config().PAYOUT_AUTO_COMPLETE_MS) : null;
     await db.payoutInstruction.update({ where: { id: p.id }, data: { lenderTxnRef: res.lenderTxnRef, autoProcessAt: auto, failureReason: null } });
     if (res.status === "PAID") await completePayout(p.id, null);
   } catch (e) {

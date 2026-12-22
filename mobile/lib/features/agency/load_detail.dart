@@ -11,6 +11,7 @@ import '../../core/l10n.dart';
 import '../../core/theme.dart';
 import '../../ui/route_map.dart';
 import '../../ui/trip_widgets.dart';
+import '../../ui/reviews.dart';
 import '../../ui/vehicle_picker.dart';
 import '../../ui/widgets.dart';
 import 'key_facts.dart';
@@ -117,7 +118,10 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> with WidgetsBinding
     final last = _track?['last'] as Map?;
     final pickupVerified = trip['pickupVerifiedAt'] != null;
     final showPickupCode = ['POSTED', 'ACCEPTED', 'AT_PICKUP'].contains(_status) && !pickupVerified;
-    final showDeliveryCode = pickupVerified && ['AT_PICKUP', 'IN_TRANSIT', 'AT_DROP'].contains(_status);
+    final codeNeeded = load['deliveryOtpRequired'] != false;
+    final showDeliveryCode = codeNeeded && pickupVerified && ['AT_PICKUP', 'IN_TRANSIT', 'AT_DROP'].contains(_status);
+    final cargo = cargoText(load);
+    final reviews = _data!['reviews'] as Map?;
     final cancellable = ['AWAITING_PAYMENT', 'POSTED', 'ACCEPTED', 'AT_PICKUP'].contains(_status) && !pickupVerified;
 
     return RihlaPage(
@@ -158,6 +162,10 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> with WidgetsBinding
               help: showPickupCode ? 'Give this to the driver at pickup. They enter it to confirm loading.' : 'Give this to the receiver. The driver enters it to complete delivery.',
             ),
           ],
+          if (!codeNeeded && !['CANCELLED', 'CLOSED'].contains(_status)) ...[
+            const SizedBox(height: 12),
+            const Banner2(text: 'Delivery without a code: the driver completes delivery with a photo of the signed delivery note. Check it before you confirm.', icon: Icons.fact_check_outlined),
+          ],
           if (_status == 'DELIVERED') ...[
             const SizedBox(height: 12),
             AppCard(
@@ -193,10 +201,16 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> with WidgetsBinding
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(driver['name'] as String? ?? '', style: heading(context, size: 16)),
                     Text('${vehicleLabel(driver['vehicleType'] as String?)} · ${driver['vehicleNumber'] ?? ''}', style: TextStyle(color: context.rc.text, fontSize: 13)),
+                    const SizedBox(height: 2),
+                    RatingBadge(rating: _data!['driverRating'] as Map?),
                   ]),
                 ),
               ]),
             ),
+            if (reviews != null) ...[
+              const SizedBox(height: 12),
+              TripReviewCard(key: ValueKey('review-${(reviews['mine'] as Map?)?['updatedAt']}'), tripId: trip['id'] as String, reviews: reviews, title: t(context, 'rateDriver'), onSaved: _load),
+            ],
           ],
           if (_status == 'POSTED' || bids.isNotEmpty) ...[
             SectionTitle('${t(context, 'bids')} (${_status == 'POSTED' ? bids.where((b) => b['status'] == 'ACTIVE').length : bids.length})'),
@@ -224,6 +238,8 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> with WidgetsBinding
               InfoRow('Drop', load['dropAddress'] as String? ?? ''),
               InfoRow('Pickup window', '${dateTime(load['pickupWindowStart'])} – ${dateTime(load['pickupWindowEnd'])}'),
               InfoRow('Distance', '${km(load['distanceMeters'] as num?)} · ~${duration(load['durationSeconds'] as num?)}'),
+              if (cargo != null) InfoRow(t(context, 'cargoSize'), cargo),
+              InfoRow(t(context, 'deliveryCheck'), codeNeeded ? 'Delivery code' : 'No code (photo only)'),
               InfoRow('Posted price', money(load['priceMinor'] as num?, cur)),
               InfoRow('Agreed price', money(trip['priceMinor'] as num?, cur), bold: true),
             ]),
@@ -392,6 +408,8 @@ class _BidCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(driver['name'] as String? ?? '', style: heading(context, size: 15)),
               Text('${vehicle['label'] ?? ''} · ${bid['completedTrips'] ?? 0} trips done', style: TextStyle(fontSize: 12, color: context.rc.muted)),
+              const SizedBox(height: 2),
+              RatingBadge(rating: driver['rating'] as Map?),
             ]),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [

@@ -13,6 +13,7 @@ import { formatDateTime, shortPlace } from "@/lib/format";
 import { formatDuration, formatKm, type LatLng } from "@/lib/geo/geo";
 import { vehicleLabel } from "@/modules/fleet/vehicleTypes";
 import { useT } from "@/lib/i18n/client";
+import { RatingBadge } from "@/components/reviews";
 
 interface LoadCard {
   id: string;
@@ -29,6 +30,9 @@ interface LoadCard {
   distanceMeters: number;
   durationSeconds: number;
   agency: string;
+  agencyRating: { average: number | null; count: number };
+  cargo: string | null;
+  deliveryOtpRequired: boolean;
   payLater: boolean;
   openBids: number;
   myBid: { id: string; amountMinor: number; note: string | null; status: string } | null;
@@ -107,7 +111,9 @@ export function LoadsBoard({ loads, canAccept, timezone }: { loads: LoadCard[]; 
                 <p className="text-lg font-bold leading-tight">
                   {shortPlace(l.pickupAddress)} → {shortPlace(l.dropAddress)}
                 </p>
-                <p className="text-xs text-slate-500">{l.agency}</p>
+                <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  {l.agency} <RatingBadge rating={l.agencyRating} />
+                </p>
               </div>
               <div className="text-end">
                 <p className="text-xl font-extrabold tabular-nums text-navy-900">{formatMoney(l.priceMinor, l.currency)}</p>
@@ -127,6 +133,8 @@ export function LoadsBoard({ loads, canAccept, timezone }: { loads: LoadCard[]; 
               </span>
               <span className="text-slate-600">Needs {vehicleLabel(l.vehicleType)}</span>
             </div>
+            {l.cargo && <p className="text-sm text-slate-600" data-testid="load-cargo">Size: {l.cargo}</p>}
+            {!l.deliveryOtpRequired && <p className="text-xs text-slate-500">No delivery code: deliver with a photo of the signed delivery note.</p>}
             <p className="flex items-start gap-1 text-xs text-slate-500">
               <MapPin className="mt-0.5 size-3 shrink-0" /> {l.pickupAddress}
             </p>

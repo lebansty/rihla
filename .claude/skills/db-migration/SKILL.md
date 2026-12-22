@@ -24,7 +24,7 @@ Production applies migrations automatically: the container runs `npx prisma migr
    Then `npx prisma migrate deploy` to apply it and `npx prisma generate`.
 4. New required columns on existing tables need a default or a backfill in the same migration.
 5. Update everything that reads the changed data:
-   - the seed: `src/modules/admin/seed.ts` (also used by admin "Reset demo"),
+   - the test seed: `src/modules/admin/seed.ts` (local/CI only),
    - state machines (`trips/stateMachine.ts`, `credit/drawdownMachine.ts`) and their tests,
    - status chips/labels in `src/components/status.tsx`, the i18n dict, e2e assertions.
    Find the uses with grep across `src`, `prisma`, `e2e`.

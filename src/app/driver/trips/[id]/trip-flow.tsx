@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ExternalLink, Navigation, PlayCircle, ShieldCheck, Upload, Zap } from "lucide-react";
+import { CheckCircle2, ExternalLink, Navigation, PlayCircle, ShieldCheck, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, Card, Label } from "@/components/ui/primitives";
 import { FileUpload, OtpInput } from "@/components/forms";
@@ -29,6 +29,8 @@ interface TripData {
   route: LatLng[];
   pickupPhotos: string[];
   podPhotos: string[];
+  /** False when the agency chose delivery without a code: the POD photo alone completes delivery. */
+  deliveryOtpRequired: boolean;
   payouts: { stage: string; status: string; amountMinor: number; currency: string; ref: string | null; paidAt: string | null }[];
   agencyPhone: string | null;
 }
@@ -41,7 +43,7 @@ function mapsLinks(dest: LatLng, label: string) {
   };
 }
 
-export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boolean; timezone: string }) {
+export function TripFlow({ trip, timezone }: { trip: TripData; timezone: string }) {
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -204,22 +206,10 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
           <StepTitle n={3} title="On the way" sub={trip.dropAddress} />
           <LocationSharer tripId={trip.id} active />
           <NavButtons dest={trip.drop} label={t("driver.navigateDrop")} />
-          {demo && (
-            <Button size="xl" variant="outline" className="border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100" loading={busy === "sim"} onClick={() => run("sim", () => api(`/api/trips/${trip.id}/simulate`, { method: "POST" }))} data-testid="simulate-trip">
-              <Zap /> {t("driver.simulate")}
-            </Button>
-          )}
           <Button size="xl" variant="brand" loading={busy === "drop"} onClick={() => run("drop", () => action({ action: "ARRIVE_DROP" }), "Arrived at drop")} data-testid="arrived-drop">
             <CheckCircle2 /> {t("driver.arrivedDrop")}
           </Button>
         </Card>
-      )}
-
-      {/* Demo shortcut: simulate straight from pickup once the code is verified */}
-      {s === "AT_PICKUP" && trip.pickupVerified && demo && trip.pickupPhotos.length > 0 && (
-        <Button size="xl" variant="outline" className="border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100" loading={busy === "sim"} onClick={() => run("sim", () => api(`/api/trips/${trip.id}/simulate`, { method: "POST" }))} data-testid="simulate-trip">
-          <Zap /> {t("driver.simulate")}
-        </Button>
       )}
 
       {/* Step 4: delivery */}
@@ -228,9 +218,22 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
           <StepTitle n={4} title="Deliver" sub={trip.dropAddress} />
           <PhotoStep label={t("driver.uploadPod")} count={trip.podPhotos.length} photo={photo} setPhoto={setPhoto} busy={busy === "upload"} onUpload={() => uploadPhoto("POD")} testId="pod-photo" />
           <div className="space-y-2">
-            <Label htmlFor="delivery-otp">{t("driver.enterDeliveryOtp")}</Label>
-            <OtpInput id="delivery-otp" value={otp} onChange={(v) => setOtp(v.slice(0, 4))} />
-            <Button size="xl" variant="brand" loading={busy === "deliver"} disabled={otp.length !== 4 || trip.podPhotos.length === 0} onClick={() => run("deliver", () => action({ action: "VERIFY_DELIVERY", otp }), "Delivered · Rihla pays you after confirmation")} data-testid="complete-delivery">
+            {trip.deliveryOtpRequired ? (
+              <>
+                <Label htmlFor="delivery-otp">{t("driver.enterDeliveryOtp")}</Label>
+                <OtpInput id="delivery-otp" value={otp} onChange={(v) => setOtp(v.slice(0, 4))} />
+              </>
+            ) : (
+              <Alert tone="info">No delivery code is needed for this load. Upload the signed delivery note, then complete delivery.</Alert>
+            )}
+            <Button
+              size="xl"
+              variant="brand"
+              loading={busy === "deliver"}
+              disabled={(trip.deliveryOtpRequired && otp.length !== 4) || trip.podPhotos.length === 0}
+              onClick={() => run("deliver", () => action(trip.deliveryOtpRequired ? { action: "VERIFY_DELIVERY", otp } : { action: "VERIFY_DELIVERY" }), "Delivered · Rihla pays you after confirmation")}
+              data-testid="complete-delivery"
+            >
               <ShieldCheck /> {t("driver.complete")}
             </Button>
             {trip.podPhotos.length === 0 && <p className="text-center text-xs text-slate-500">Upload the signed delivery note first.</p>}

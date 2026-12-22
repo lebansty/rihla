@@ -9,6 +9,8 @@ import '../../core/config.dart';
 import '../../core/format.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
+import '../../ui/clearing_agents.dart';
+import '../../ui/reviews.dart';
 import '../../ui/route_map.dart';
 import '../../ui/widgets.dart';
 import '../auth/auth_widgets.dart';
@@ -25,6 +27,7 @@ class TripScreen extends StatefulWidget {
 
 class _TripScreenState extends State<TripScreen> {
   Map? _trip;
+  Map? _view; // the whole /api/trips/{id} answer: reviews and the agency's rating
   List _docs = [];
   Object? _error;
   String _otp = '';
@@ -54,6 +57,7 @@ class _TripScreenState extends State<TripScreen> {
       if (!mounted) return;
       setState(() {
         _trip = r['trip'] as Map;
+        _view = r;
         _docs = (r['documents'] as List?) ?? [];
         _error = null;
       });
@@ -161,6 +165,7 @@ class _TripScreenState extends State<TripScreen> {
     final load = trip['load'] as Map;
     final cur = load['currency'] as String?;
     final payout = ((trip['payouts'] as List?) ?? []).cast<Map>().firstOrNull;
+    final agents = (((load['agency'] as Map?)?['clearingAgents'] as List?) ?? []).cast<Map>();
     return RihlaPage(
       title: t(context, 'trip'),
       subtitle: '${(load['pickupAddress'] as String).split(',').first} → ${(load['dropAddress'] as String).split(',').first}',
@@ -203,11 +208,26 @@ class _TripScreenState extends State<TripScreen> {
               ]),
             ),
           ],
+          if (_view?['reviews'] != null && ((_view!['reviews'] as Map)['canReview'] == true || (_view!['reviews'] as Map)['mine'] != null || (_view!['reviews'] as Map)['theirs'] != null)) ...[
+            const SizedBox(height: 16),
+            TripReviewCard(key: ValueKey('review-${((_view!['reviews'] as Map)['mine'] as Map?)?['updatedAt']}'), tripId: widget.tripId, reviews: _view!['reviews'] as Map, title: t(context, 'rateAgency'), onSaved: _load),
+          ],
+          if (agents.isNotEmpty && !['CANCELLED', 'CLOSED'].contains(_status)) ...[
+            SectionTitle(t(context, 'clearingAgents')),
+            AppCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('The agency\'s customs clearing agents. Tap to call for border or port paperwork.', style: TextStyle(fontSize: 13, color: context.rc.muted)),
+                for (final a in agents) AgentTile(agent: a.cast<String, Object?>(), call: true),
+              ]),
+            ),
+          ],
           SectionTitle('Trip details'),
           AppCard(
             child: Column(children: [
               InfoRow('Agency', (load['agency'] as Map?)?['name'] as String? ?? '—'),
+              Align(alignment: AlignmentDirectional.centerEnd, child: RatingBadge(rating: _view?['agencyRating'] as Map?)),
               InfoRow('Goods', '${load['goodsType']} · ${load['weightTonnes']} t'),
+              if (cargoText(load) != null) InfoRow(t(context, 'cargoSize'), cargoText(load)!),
               InfoRow('Pickup window', '${dateTime(load['pickupWindowStart'])} – ${dateTime(load['pickupWindowEnd'])}'),
               InfoRow('Distance', '${km(load['distanceMeters'] as num?)} · ${duration(load['durationSeconds'] as num?)}'),
               InfoRow('Agreed price', money(trip['priceMinor'] as num?, cur), bold: true),
@@ -225,6 +245,7 @@ class _TripScreenState extends State<TripScreen> {
     final pickupPhotos = _docsOf('PICKUP_PHOTO');
     final pods = _docsOf('POD');
     final pickupVerified = trip['pickupVerifiedAt'] != null;
+    final codeNeeded = load['deliveryOtpRequired'] != false;
     double lat(String k) => asDouble(load[k]);
     switch (_status) {
       case 'ACCEPTED':
@@ -272,16 +293,19 @@ class _TripScreenState extends State<TripScreen> {
             const SizedBox(height: 10),
             ActionButton(label: pods.isEmpty ? 'Photo of signed delivery note' : 'Add another photo', kind: BtnKind.outline, icon: Icons.photo_camera_outlined, success: 'Proof of delivery uploaded', onPressed: () => _photo('POD')),
             const SizedBox(height: 14),
-            Text(t(context, 'deliveryCode'), style: TextStyle(fontWeight: FontWeight.w600, color: context.rc.heading)),
-            const SizedBox(height: 8),
-            OtpField(length: 4, autofocus: false, onChanged: (v) => setState(() => _otp = v)),
+            if (codeNeeded) ...[
+              Text(t(context, 'deliveryCode'), style: TextStyle(fontWeight: FontWeight.w600, color: context.rc.heading)),
+              const SizedBox(height: 8),
+              OtpField(length: 4, autofocus: false, onChanged: (v) => setState(() => _otp = v)),
+            ] else
+              const Banner2(text: 'No delivery code is needed for this load. Upload the signed delivery note, then complete delivery.', icon: Icons.fact_check_outlined),
             const SizedBox(height: 12),
             ActionButton(
               label: t(context, 'completeDelivery'),
               icon: Icons.verified,
-              enabled: _otp.length == 4 && pods.isNotEmpty,
+              enabled: (!codeNeeded || _otp.length == 4) && pods.isNotEmpty,
               success: 'Delivered · Rihla pays you after confirmation',
-              onPressed: () => _action('VERIFY_DELIVERY', {'otp': _otp}),
+              onPressed: () => codeNeeded ? _action('VERIFY_DELIVERY', {'otp': _otp}) : _action('VERIFY_DELIVERY'),
             ),
             if (pods.isEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Upload the signed delivery note first.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: context.rc.muted))),
           ]),

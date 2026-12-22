@@ -3,9 +3,6 @@ class Config {
   /// Rihla server. The default reaches `npm run dev` on the PC from the Android emulator.
   static const apiBase = String.fromEnvironment('API_BASE', defaultValue: 'http://10.0.2.2:3000');
 
-  /// The live site sits behind a site password (HTTP basic auth). Local dev servers have none.
-  static bool get needsSiteAccess => apiBase.startsWith('https://');
-
   /// Minimum time an action button keeps its spinner, so people see that something happened.
   static const minActionMs = 600;
 

@@ -7,7 +7,12 @@ import { getTripForActor, tripDocuments } from "@/modules/trips/service";
 import { TripStatusChip } from "@/components/status";
 import { AutoRefresh } from "@/components/states";
 import { formatMoney } from "@/lib/money";
-import { shortPlace } from "@/lib/format";
+import { formatCargo, shortPlace } from "@/lib/format";
+import { agencyRating, tripReviewsFor } from "@/modules/reviews/service";
+import { canReviewTrip } from "@/modules/reviews/rules";
+import { RatingBadge, TripReviewCard } from "@/components/reviews";
+import { ClearingAgentContacts } from "@/components/clearing-agents";
+import { Card } from "@/components/ui/primitives";
 import { isLatLngArray, type LatLng } from "@/lib/geo/geo";
 import { TripFlow } from "./trip-flow";
 
@@ -26,6 +31,9 @@ export default async function DriverTrip({ params }: { params: Promise<{ id: str
   if (trip.driverId !== actor.driverId) notFound();
   const docs = await tripDocuments(trip.id);
   const { load } = trip;
+  const [stars, reviews] = [await agencyRating(load.agencyOrgId), tripReviewsFor(actor, trip.reviews)];
+  const cargo = formatCargo(load);
+  const agents = load.agency.clearingAgents.map((a) => ({ id: a.id, name: a.name, phone: a.phone }));
   return (
     <div className="space-y-4">
       <AutoRefresh ms={5000} />
@@ -40,11 +48,12 @@ export default async function DriverTrip({ params }: { params: Promise<{ id: str
           <p className="text-sm text-slate-500">
             {load.goodsType} · {load.weightTonnes} t · {formatMoney(trip.priceMinor, load.currency)} · {load.agency.name}
           </p>
+          <RatingBadge rating={stars} />
+          {cargo && <p className="text-sm text-slate-600" data-testid="trip-cargo">Cargo: {cargo}</p>}
         </div>
         <TripStatusChip status={trip.status} className="shrink-0 px-3 py-1 text-sm" />
       </div>
       <TripFlow
-        demo={process.env.DEMO_MODE !== "false"}
         timezone={actor.timezone}
         trip={{
           id: trip.id,
@@ -59,10 +68,21 @@ export default async function DriverTrip({ params }: { params: Promise<{ id: str
           route: (isLatLngArray(load.routeGeometry) ? load.routeGeometry : []) as LatLng[],
           pickupPhotos: docs.filter((d) => d.kind === "PICKUP_PHOTO").map((d) => d.id),
           podPhotos: docs.filter((d) => d.kind === "POD").map((d) => d.id),
+          deliveryOtpRequired: load.deliveryOtpRequired,
           payouts: trip.payouts.map((p) => ({ stage: p.stage, status: p.status, amountMinor: p.amountMinor, currency: p.currency, ref: p.lenderTxnRef, paidAt: p.paidAt?.toISOString() ?? null })),
           agencyPhone: null,
         }}
       />
+      {canReviewTrip(trip.status, true) || reviews.mine || reviews.theirs ? (
+        <TripReviewCard tripId={trip.id} subject="the agency" mine={reviews.mine} theirs={reviews.theirs} canReview={canReviewTrip(trip.status, true)} />
+      ) : null}
+      {agents.length > 0 && !["CANCELLED", "CLOSED"].includes(trip.status) && (
+        <Card className="space-y-2 p-4">
+          <p className="font-semibold">Clearing agents</p>
+          <p className="text-xs text-slate-500">The agency&apos;s customs clearing agents. Call them for border or port paperwork.</p>
+          <ClearingAgentContacts agents={agents} />
+        </Card>
+      )}
     </div>
   );
 }

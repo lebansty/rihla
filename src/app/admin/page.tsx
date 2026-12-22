@@ -8,7 +8,6 @@ import { ActionButton, ReasonAction } from "@/components/actions";
 import { DocViewer } from "@/components/doc-viewer";
 import { EmptyState } from "@/components/states";
 import { formatDateTime } from "@/lib/format";
-import { ResetDemoButton } from "./reset-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Verification queue" };
@@ -18,10 +17,9 @@ const DOC_LABELS: Record<string, string> = { VAT_CERT: "VAT certificate", REG_CE
 export default async function VerificationPage() {
   const actor = await requirePageActor(["ADMIN"]);
   const [q, changes] = await Promise.all([verificationQueue(), pendingVehicleChangeRequests()]);
-  const demo = process.env.DEMO_MODE !== "false";
   return (
     <div className="space-y-8">
-      <PageHeader title="Verification queue" subtitle={`${q.agencies.length + q.drivers.length + changes.length} waiting for review`} actions={demo ? <ResetDemoButton /> : null} />
+      <PageHeader title="Verification queue" subtitle={`${q.agencies.length + q.drivers.length + changes.length} waiting for review`} />
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Agencies</h2>

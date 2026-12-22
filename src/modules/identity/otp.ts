@@ -5,19 +5,26 @@ import { db } from "@/lib/db";
 import { config } from "@/lib/config";
 import { AppError, badRequest } from "@/lib/http";
 import { mailEnabled, maskEmail, sendMail } from "@/lib/mail";
-import { smsProvider } from "./sms";
+import { checkSmsVerification, smsProvider, startSmsVerification, twilioVerifyEnabled } from "./sms";
 
-export const DEMO_OTP = "123456";
 const OTP_TTL_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
+/** Stored as codeHash when Twilio Verify made the code: Twilio checks it, Rihla never sees it. */
+const TWILIO_VERIFY = "twilio:verify";
+
+/** Real SMS through Twilio? When it is set up, every number gets its code by SMS. */
+function realSms(): boolean {
+  return twilioVerifyEnabled();
+}
 
 function hash(phone: string, code: string): string {
   return createHash("sha256").update(`${phone}:${code}:${config().SESSION_SECRET}`).digest("hex");
 }
 
 /**
- * Where the code goes: the account's email (or, when registering, the email typed in the form) if email sending is
- * set up. Otherwise the old behaviour: the fixed demo code in DEMO_MODE, or the SMS provider.
+ * With Twilio Verify on, every number gets its code by SMS. Otherwise the account's email (or, when registering, the
+ * email typed in the form) if email sending is set up; else the console SMS provider (local development), where
+ * TEST_OTP_CODE, when set, makes the code fixed for automated tests.
  */
 async function emailFor(phone: string, given?: string | null): Promise<string | null> {
   if (!mailEnabled()) return null;
@@ -33,9 +40,15 @@ export async function issueOtp(phone: string, purpose: OtpPurpose, opts: { email
   if (recent >= config().OTP_MAX_PER_10_MIN) {
     throw new AppError(429, "Too many OTP requests. Please wait a few minutes and try again.", "RATE_LIMITED");
   }
+  if (realSms()) {
+    await startSmsVerification(phone);
+    await db.otp.create({
+      data: { phone, purpose, codeHash: TWILIO_VERIFY, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
+    });
+    return { demo: false, sentTo: null };
+  }
   const email = await emailFor(phone, opts.email);
-  const demo = config().DEMO_MODE && !email;
-  const code = demo ? DEMO_OTP : String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const code = (!email && config().TEST_OTP_CODE) || String(randomInt(0, 1_000_000)).padStart(6, "0");
   const row = await db.otp.create({
     data: { phone, purpose, codeHash: hash(phone, code), expiresAt: new Date(Date.now() + OTP_TTL_MS) },
   });
@@ -56,24 +69,31 @@ export async function issueOtp(phone: string, purpose: OtpPurpose, opts: { email
     return { demo: false, sentTo: maskEmail(email) };
   }
   await smsProvider().send(phone, message);
-  return { demo, sentTo: null };
+  return { demo: false, sentTo: null };
 }
 
 /** Verify and consume an OTP. Throws a 400 on failure. */
-export async function verifyOtp(phone: string, purpose: OtpPurpose, code: string, opts: { email?: string | null } = {}): Promise<void> {
+export async function verifyOtp(phone: string, purpose: OtpPurpose, code: string, _opts: { email?: string | null } = {}): Promise<void> {
   if (!/^\d{6}$/.test(code)) throw badRequest("Enter the 6-digit code", "OTP_INVALID");
   const otp = await db.otp.findFirst({
     where: { phone, purpose, consumedAt: null, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: "desc" },
   });
   if (!otp) {
-    // Demo convenience: the fixed demo code is always accepted.
-    // Never for accounts whose codes go by email: they must use the emailed code.
-    if (config().DEMO_MODE && code === DEMO_OTP && !(await emailFor(phone, opts.email))) return;
     throw badRequest("Code expired or not requested. Tap 'Send code' again.", "OTP_EXPIRED");
   }
   if (otp.attempts >= MAX_ATTEMPTS) throw badRequest("Too many wrong attempts. Request a new code.", "OTP_LOCKED");
-  if (otp.codeHash !== hash(phone, code)) {
+  if (otp.codeHash === TWILIO_VERIFY) {
+    const result = await checkSmsVerification(phone, code);
+    if (result === "expired") {
+      await db.otp.update({ where: { id: otp.id }, data: { consumedAt: new Date() } });
+      throw badRequest("Code expired or not requested. Tap 'Send code' again.", "OTP_EXPIRED");
+    }
+    if (result === "wrong") {
+      await db.otp.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
+      throw badRequest("Incorrect code", "OTP_INVALID");
+    }
+  } else if (otp.codeHash !== hash(phone, code)) {
     await db.otp.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
     throw badRequest("Incorrect code", "OTP_INVALID");
   }

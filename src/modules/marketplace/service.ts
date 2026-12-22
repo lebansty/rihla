@@ -13,7 +13,6 @@ import { assertCanFinance, getCreditSummary, keyFactsFor } from "@/modules/credi
 import { getDriverById } from "@/modules/fleet/service";
 import { capacityFor, loadTypesFor } from "@/modules/fleet/vehicleTypes";
 import { collectionKeys, recordDirectPayment, startTabbyCheckout, type TabbyCheckoutResult } from "@/modules/payments/collections";
-import { tabbyCurrencyOk, tabbyEnabled } from "@/modules/payments/tabby";
 import { recordTripEvent } from "@/modules/trips/service";
 import { assertDriverCanTake, assignDriver, runAfterCommit } from "./assign";
 import { postLoadSchema } from "./schemas";
@@ -41,12 +40,13 @@ export async function previewKeyFacts(actor: Actor, price: number, tenorDays: nu
 }
 
 /** Which payment methods the agency can use for a new load. */
-export async function paymentOptions(actor: Actor): Promise<{ currency: string; tabby: boolean; email: string | null }> {
+/** How an agency can pay for a new load: Rihla Pay Later (credit) or Pay Rihla now. Tabby is no longer offered. */
+export async function paymentOptions(actor: Actor): Promise<{ currency: string; tabby: false }> {
   if (!actor.orgId) throw forbidden();
   const org = await db.organization.findUniqueOrThrow({ where: { id: actor.orgId } });
   const currency = COUNTRY_CURRENCY[org.countryCode] ?? config().DEFAULT_CURRENCY;
-  const user = await db.user.findUnique({ where: { id: actor.userId }, select: { email: true } });
-  return { currency, tabby: tabbyEnabled() && tabbyCurrencyOk(currency), email: user?.email ?? null };
+  // tabby: false keeps older app builds (which read this flag) from showing the Tabby option.
+  return { currency, tabby: false };
 }
 
 export async function postLoad(actor: Actor, raw: unknown): Promise<{ loadId: string; tripId: string; redirect: string | null; tabbyRejection: string | null }> {
@@ -63,11 +63,7 @@ export async function postLoad(actor: Actor, raw: unknown): Promise<{ loadId: st
     if (!input.keyFactsOtp) throw new AppError(400, "Accept the key facts with the OTP sent to your phone.", "KEY_FACTS_REQUIRED");
     await verifyOtp(actor.phone, "KEY_FACTS", input.keyFactsOtp);
   }
-  if (method === "TABBY") {
-    if (!tabbyEnabled()) throw badRequest("Tabby is not available right now.");
-    if (!tabbyCurrencyOk(currency)) throw badRequest("Tabby works only for loads paid in AED or SAR.", "TABBY_CURRENCY");
-    await db.user.update({ where: { id: actor.userId }, data: { email: input.buyerEmail } });
-  }
+  if (method === "TABBY") throw badRequest("Tabby is no longer offered. Choose Rihla Pay Later or Pay Rihla now.", "TABBY_OFF");
 
   const route = await getRoute([input.pickup.lat, input.pickup.lng], [input.drop.lat, input.drop.lng]);
   const price = formatMoney(priceMinor, currency);
@@ -88,7 +84,12 @@ export async function postLoad(actor: Actor, raw: unknown): Promise<{ loadId: st
         pickupWindowEnd: input.pickupWindowEnd,
         goodsType: input.goodsType,
         weightTonnes: input.weightTonnes,
+        lengthM: input.lengthM ?? null,
+        widthM: input.widthM ?? null,
+        heightM: input.heightM ?? null,
+        pieces: input.pieces ?? null,
         vehicleType: input.vehicleType as VehicleType,
+        deliveryOtpRequired: input.deliveryOtpRequired,
         priceMinor,
         currency,
         paymentMethod: method,
@@ -100,16 +101,14 @@ export async function postLoad(actor: Actor, raw: unknown): Promise<{ loadId: st
         countryCode: org.countryCode,
       },
     });
-    const status = method === "TABBY" ? "AWAITING_PAYMENT" : "POSTED";
+    const status = "POSTED";
     const trip = await tx.trip.create({
       data: { loadId: load.id, status, priceMinor, pickupOtp: otp4(), deliveryOtp: otp4(), countryCode: org.countryCode },
     });
     const note =
-      method === "PAY_LATER"
+      (method === "PAY_LATER"
         ? `Load posted with Rihla Pay Later (${input.tenorDays} days); key facts accepted by OTP`
-        : method === "DIRECT"
-          ? `Load posted; agency paid ${price} to Rihla (held until delivery)`
-          : `Load created; waiting for the Tabby payment of ${price}`;
+        : `Load posted; agency paid ${price} to Rihla (held until delivery)`) + (input.deliveryOtpRequired ? "" : " · delivery without a code");
     await recordTripEvent(tx, { tripId: trip.id, type: "STATUS", to: status, note, actorUserId: actor.userId });
     if (method === "DIRECT") {
       await recordDirectPayment(tx, { load, amountMinor: priceMinor, purpose: "POSTING", key: collectionKeys.prepay(load.id), actorUserId: actor.userId });
@@ -118,9 +117,7 @@ export async function postLoad(actor: Actor, raw: unknown): Promise<{ loadId: st
     return { load, trip };
   });
 
-  if (method !== "TABBY") return { loadId: created.load.id, tripId: created.trip.id, redirect: null, tabbyRejection: null };
-  const checkout = await checkoutLoadWithTabby(actor, created.load.id, input.buyerEmail!);
-  return { loadId: created.load.id, tripId: created.trip.id, redirect: checkout.url, tabbyRejection: checkout.rejection };
+  return { loadId: created.load.id, tripId: created.trip.id, redirect: null, tabbyRejection: null };
 }
 
 /** Start (or restart, after a decline/cancel) the Tabby checkout for a load awaiting payment. */
@@ -159,7 +156,7 @@ export async function listOpenLoads(actor: Actor) {
     where,
     orderBy: { pickupWindowStart: "asc" },
     include: {
-      agency: { select: { name: true } },
+      agency: { select: { id: true, name: true } },
       trip: { select: { id: true } },
       bids: { where: { driverId: actor.driverId, status: { in: ["ACTIVE", "AWARD_PENDING_PAYMENT"] } }, select: { id: true, amountMinor: true, note: true, status: true } },
       _count: { select: { bids: { where: { status: "ACTIVE" } } } },
