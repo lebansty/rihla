@@ -14,6 +14,7 @@ export function LoginForm({ demo }: { demo: boolean }) {
   const params = useSearchParams();
   const [phone, setPhone] = useState({ dial: "+91", local: "" });
   const [step, setStep] = useState<"phone" | "otp">("phone");
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +24,8 @@ export function LoginForm({ demo }: { demo: boolean }) {
     setError(null);
     setBusy(true);
     try {
-      await api("/api/auth/otp", { json: { phone: phoneValue(phone), purpose: "LOGIN" } });
+      const r = await api<{ sentTo: string | null }>("/api/auth/otp", { json: { phone: phoneValue(phone), purpose: "LOGIN" }, success: "Code sent" });
+      setSentTo(r.sentTo);
       setStep("otp");
     } catch (err) {
       setError((err as Error).message);
@@ -37,7 +39,7 @@ export function LoginForm({ demo }: { demo: boolean }) {
     setError(null);
     setBusy(true);
     try {
-      const res = await api<{ redirect: string }>("/api/auth/login", { json: { phone: phoneValue(phone), otp } });
+      const res = await api<{ redirect: string }>("/api/auth/login", { json: { phone: phoneValue(phone), otp }, success: "Logged in" });
       const next = params.get("next");
       router.replace(next && next.startsWith(res.redirect) ? next : res.redirect);
       router.refresh();
@@ -65,7 +67,7 @@ export function LoginForm({ demo }: { demo: boolean }) {
       ) : (
         <form onSubmit={verify} className="flex flex-col gap-4">
           <p className="text-sm">
-            Code sent to <span className="font-semibold">{phoneValue(phone)}</span>{" "}
+            Code sent to <span className="font-semibold">{sentTo ?? phoneValue(phone)}</span>{" "}
             <button type="button" className="text-brand-700 underline" onClick={() => setStep("phone")}>
               change
             </button>
@@ -108,7 +110,7 @@ export function DemoLoginButton({ account }: { account: { userId: string; label:
           setBusy(true);
           setError(null);
           try {
-            const res = await api<{ redirect: string }>("/api/auth/demo-login", { json: { userId: account.userId } });
+            const res = await api<{ redirect: string }>("/api/auth/demo-login", { json: { userId: account.userId }, success: `Logged in as ${account.label}` });
             router.replace(res.redirect);
             router.refresh();
           } catch (e) {

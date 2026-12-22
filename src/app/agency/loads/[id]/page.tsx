@@ -124,10 +124,10 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
                       Check the proof of delivery. Confirm to release the driver&apos;s payment, or raise a dispute. Auto-confirms at {formatDateTime(confirmBy, actor.timezone)} if no dispute is raised.
                     </p>
                     <div className="flex flex-wrap items-start gap-2">
-                      <ActionButton endpoint={`/api/trips/${trip.id}/action`} body={{ action: "CONFIRM_DELIVERY" }} variant="success" size="lg" data-testid="confirm-delivery">
+                      <ActionButton endpoint={`/api/trips/${trip.id}/action`} body={{ action: "CONFIRM_DELIVERY" }} variant="success" size="lg" success="Delivery confirmed · Rihla will pay the driver" data-testid="confirm-delivery">
                         {t("agency.confirmDelivery")}
                       </ActionButton>
-                      <ReasonAction endpoint={`/api/trips/${trip.id}/action`} body={{ action: "DISPUTE" }} field="reason" label={t("agency.raiseDispute")} placeholder="What went wrong? e.g. 3 cartons damaged" submitLabel="Submit dispute" />
+                      <ReasonAction endpoint={`/api/trips/${trip.id}/action`} body={{ action: "DISPUTE" }} success="Issue raised · Rihla will review it" field="reason" label={t("agency.raiseDispute")} placeholder="What went wrong? e.g. 3 cartons damaged" submitLabel="Submit dispute" />
                     </div>
                   </div>
                 )}
@@ -258,7 +258,7 @@ export default async function LoadDetail({ params, searchParams }: { params: Pro
               )}
               {cancellable && (
                 <div className="border-t border-navy-50 pt-3">
-                  <ReasonAction endpoint={`/api/trips/${trip.id}/action`} body={{ action: "CANCEL" }} field="reason" label="Cancel load" placeholder="Reason for cancelling" submitLabel="Cancel load" variant="ghost" />
+                  <ReasonAction endpoint={`/api/trips/${trip.id}/action`} body={{ action: "CANCEL" }} success="Load cancelled" field="reason" label="Cancel load" placeholder="Reason for cancelling" submitLabel="Cancel load" variant="ghost" />
                 </div>
               )}
             </CardContent>

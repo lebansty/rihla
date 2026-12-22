@@ -13,8 +13,9 @@ export function ActionButton({
   confirm,
   onDone,
   method = "POST",
+  success = "Done",
   ...props
-}: Omit<ButtonProps, "onClick"> & { endpoint: string; body?: unknown; confirm?: string; onDone?: (data: unknown) => void; method?: string }) {
+}: Omit<ButtonProps, "onClick"> & { endpoint: string; body?: unknown; confirm?: string; onDone?: (data: unknown) => void; method?: string; /** Green toast after it worked. */ success?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export function ActionButton({
           setBusy(true);
           setError(null);
           try {
-            const data = await api(endpoint, { method, json: body ?? {} });
+            const data = await api(endpoint, { method, json: body ?? {}, success, errorToast: true });
             onDone?.(data);
             router.refresh();
           } catch (e) {
@@ -46,7 +47,7 @@ export function ActionButton({
 }
 
 /** Inline form asking for a reason, then POSTing it (dispute, reject, cancel). */
-export function ReasonAction({ endpoint, field = "reason", body, label, placeholder, submitLabel, variant = "outline", tone = "destructive" }: { endpoint: string; field?: string; body: Record<string, unknown>; label: string; placeholder: string; submitLabel: string; variant?: ButtonProps["variant"]; tone?: ButtonProps["variant"] }) {
+export function ReasonAction({ endpoint, field = "reason", body, label, placeholder, submitLabel, variant = "outline", tone = "destructive", success = "Done" }: { endpoint: string; field?: string; body: Record<string, unknown>; label: string; placeholder: string; submitLabel: string; variant?: ButtonProps["variant"]; tone?: ButtonProps["variant"]; success?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -74,7 +75,7 @@ export function ReasonAction({ endpoint, field = "reason", body, label, placehol
             setBusy(true);
             setError(null);
             try {
-              await api(endpoint, { json: { ...body, [field]: reason.trim() } });
+              await api(endpoint, { json: { ...body, [field]: reason.trim() }, success });
               setOpen(false);
               router.refresh();
             } catch (e) {

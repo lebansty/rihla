@@ -5,6 +5,7 @@ import { getLang } from "@/lib/i18n/server";
 import { translator } from "@/lib/i18n/dict";
 import { I18nProvider } from "@/lib/i18n/client";
 import { ServiceWorkerRegister } from "@/components/pwa";
+import { Toaster } from "@/components/toast";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
@@ -35,6 +36,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         )}
         <I18nProvider lang={lang}>{children}</I18nProvider>
+        <Toaster />
         <ServiceWorkerRegister />
       </body>
     </html>

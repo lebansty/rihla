@@ -40,6 +40,12 @@ done run: typecheck → lint → seed → test → build (and e2e when a user fl
 - `src/modules/payments/` — `lender/` (finance partner, simulated), `rail/` (Rihla → driver payouts:
   `simulated` or `razorpayx_test`), `tabby/` (`mock` or `sandbox`), `collections.ts` (money into Rihla).
 
+## Mobile app (Flutter, `mobile/`)
+In progress — **read `docs/MOBILE-APP.md` first** (decisions, design, every API contract, status). The app logs in with
+`X-Rihla-Client: mobile` and sends its session as `X-Rihla-Token` (Authorization is taken by the live site password).
+Screen data comes from `src/modules/mobile/views.ts` (never send `pickupOtp`/`deliveryOtp` to a driver). OTP codes go
+by email when the account has an email and `SMTP_*` is set (`src/lib/mail.ts`).
+
 ## Rules that matter
 - **Auth on the server, always.** `middleware.ts` only routes by role; every route handler calls
   `requireActor([...roles])` and the service checks ownership (orgId / driverId) and `assertVerified` for

@@ -56,6 +56,13 @@ const schema = z.object({
   PAYOUT_AUTO_COMPLETE_MS: int(3000),
   SIMULATION_SECONDS: int(60),
   OTP_MAX_PER_10_MIN: int(5),
+  /** Email (OTP codes). Any SMTP server; for Gmail: smtp.gmail.com, 465, your address, a 16-character App password. */
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: int(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  /** Sender shown in the inbox, e.g. "Rihla <you@gmail.com>". Defaults to SMTP_USER. */
+  MAIL_FROM: z.string().optional(),
   /** Demo FX used only to aggregate GCC trips into the default currency on dashboards. */
   FX_AED_TO_INR: z.coerce.number().default(22.7),
   FX_SAR_TO_INR: z.coerce.number().default(22.2),

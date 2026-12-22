@@ -1,5 +1,5 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role, VerificationStatus } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -19,6 +19,20 @@ export interface Actor {
   orgName: string | null;
   driverId: string | null;
   verificationStatus: VerificationStatus;
+}
+
+/** Mobile app requests send `X-Rihla-Client: mobile` and carry their session in `X-Rihla-Token` (not a cookie). */
+export const MOBILE_CLIENT_HEADER = "x-rihla-client";
+export const MOBILE_TOKEN_HEADER = "x-rihla-token";
+
+/**
+ * Log the user in. Browsers get the httpOnly cookie; the mobile app gets the token back in the JSON body
+ * (spread the result into the response).
+ */
+export async function startSession(req: Request, p: SessionPayload): Promise<{ token?: string; role?: string }> {
+  if (req.headers.get(MOBILE_CLIENT_HEADER) === "mobile") return { token: await signSession(p), role: p.role };
+  await setSessionCookie(p);
+  return {};
 }
 
 export async function setSessionCookie(p: SessionPayload): Promise<void> {
@@ -62,8 +76,8 @@ export async function loadActor(userId: string): Promise<Actor | null> {
 }
 
 export async function getActor(): Promise<Actor | null> {
-  const jar = await cookies();
-  const session = await verifySession(jar.get(SESSION_COOKIE)?.value);
+  const appToken = (await headers()).get(MOBILE_TOKEN_HEADER);
+  const session = appToken ? await verifySession(appToken) : await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) return null;
   return loadActor(session.uid);
 }

@@ -69,10 +69,10 @@ export default async function LenderPage() {
                   <Td>
                     <div className="flex flex-wrap items-start gap-2">
                       {d.autoProcessAt && <span className="flex items-center gap-1 text-xs text-amber-700"><span className="size-3 animate-spin rounded-full border-2 border-amber-500 border-t-transparent" /> processing</span>}
-                      <ActionButton endpoint={`/api/lender/drawdowns/${d.id}`} body={{ action: "APPROVE" }} size="sm" variant="success">
+                      <ActionButton endpoint={`/api/lender/drawdowns/${d.id}`} body={{ action: "APPROVE" }} size="sm" variant="success" success="Drawdown approved">
                         Approve
                       </ActionButton>
-                      <ReasonAction endpoint={`/api/lender/drawdowns/${d.id}`} body={{ action: "REJECT" }} field="reason" label="Reject" placeholder="Reason" submitLabel="Reject" />
+                      <ReasonAction endpoint={`/api/lender/drawdowns/${d.id}`} body={{ action: "REJECT" }} success="Drawdown rejected" field="reason" label="Reject" placeholder="Reason" submitLabel="Reject" />
                     </div>
                   </Td>
                 </tr>
@@ -110,7 +110,7 @@ export default async function LenderPage() {
                 </Td>
                 <Td>
                   {(x.status === "CREATED" || x.status === "PROCESSING") && (
-                    <ActionButton endpoint={`/api/lender/disbursements/${x.id}`} size="sm" variant="brand" data-testid="disburse-now">
+                    <ActionButton endpoint={`/api/lender/disbursements/${x.id}`} size="sm" variant="brand" success="Disbursed to Rihla" data-testid="disburse-now">
                       Disburse now
                     </ActionButton>
                   )}

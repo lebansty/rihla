@@ -78,7 +78,7 @@ export default async function PayLaterPage() {
                     </Td>
                     <Td>
                       {repayable ? (
-                        <ActionButton endpoint="/api/credit/repay" body={{ drawdownId: l.id }} size="sm" variant="brand" confirm={`Repay ${formatMoney(l.principalMinor + l.feeMinor, l.currency, { decimals: true })} to Demo Finance Partner? (simulated)`} data-testid="repay-now">
+                        <ActionButton success="Repaid · thank you" endpoint="/api/credit/repay" body={{ drawdownId: l.id }} size="sm" variant="brand" confirm={`Repay ${formatMoney(l.principalMinor + l.feeMinor, l.currency, { decimals: true })} to Demo Finance Partner? (simulated)`} data-testid="repay-now">
                           Repay now (simulated)
                         </ActionButton>
                       ) : l.status === "REPAID" ? (

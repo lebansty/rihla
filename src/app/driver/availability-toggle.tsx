@@ -22,7 +22,7 @@ export function AvailabilityToggle({ initial, disabled }: { initial: boolean; di
           setBusy(true);
           setError(null);
           try {
-            await api("/api/driver/profile", { method: "PATCH", json: { available: !on } });
+            await api("/api/driver/profile", { method: "PATCH", json: { available: !on }, success: on ? "You are offline" : "You are online · new loads will show" });
             setOn(!on);
             router.refresh();
           } catch (e) {

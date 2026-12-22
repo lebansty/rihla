@@ -66,7 +66,7 @@ function BidSheet({ load, onClose }: { load: LoadCard; onClose: () => void }) {
             setBusy(true);
             setError(null);
             try {
-              await api(`/api/loads/${load.id}/bids`, { json: { amount: Number(amount), note: note.trim() || undefined } });
+              await api(`/api/loads/${load.id}/bids`, { json: { amount: Number(amount), note: note.trim() || undefined }, success: "Bid placed · the agency will see it" });
               onClose();
               router.refresh();
             } catch (e) {
@@ -152,7 +152,7 @@ export function LoadsBoard({ loads, canAccept, timezone }: { loads: LoadCard[]; 
                     setBusy(l.id);
                     setError(null);
                     try {
-                      const res = await api<{ redirect: string }>(`/api/loads/${l.id}/accept`, { method: "POST" });
+                      const res = await api<{ redirect: string }>(`/api/loads/${l.id}/accept`, { method: "POST", success: "Load accepted · head to pickup" });
                       router.push(res.redirect);
                     } catch (e) {
                       setError({ id: l.id, msg: (e as Error).message });
@@ -175,7 +175,7 @@ export function LoadsBoard({ loads, canAccept, timezone }: { loads: LoadCard[]; 
                     onClick={async () => {
                       setError(null);
                       try {
-                        await api(`/api/loads/${l.id}/bids?bidId=${l.myBid!.id}`, { method: "DELETE" });
+                        await api(`/api/loads/${l.id}/bids?bidId=${l.myBid!.id}`, { method: "DELETE", success: "Bid withdrawn" });
                         router.refresh();
                       } catch (e) {
                         setError({ id: l.id, msg: (e as Error).message });

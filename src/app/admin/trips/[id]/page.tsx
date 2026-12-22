@@ -61,7 +61,7 @@ export default async function AdminTrip({ params }: { params: Promise<{ id: stri
           <div className="flex flex-wrap items-start gap-2">
             <TripStatusChip status={trip.status} className="px-3 py-1 text-sm" />
             {demo && (trip.status === "IN_TRANSIT" || (trip.status === "AT_PICKUP" && trip.pickupVerifiedAt)) && (
-              <ActionButton endpoint={`/api/trips/${trip.id}/simulate`} variant="outline" className="border-amber-400 bg-amber-50 text-amber-900" data-testid="admin-simulate">
+              <ActionButton endpoint={`/api/trips/${trip.id}/simulate`} variant="outline" className="border-amber-400 bg-amber-50 text-amber-900" success="Trip simulated" data-testid="admin-simulate">
                 <Zap /> Simulate trip
               </ActionButton>
             )}
@@ -76,7 +76,7 @@ export default async function AdminTrip({ params }: { params: Promise<{ id: stri
         <Alert tone="info">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>Delivered {formatDateTime(trip.deliveredAt, actor.timezone)}. Verify the proof of delivery to release the driver&apos;s full payment.</span>
-            <ActionButton endpoint={endpoint} body={{ action: "VERIFY_POD" }} variant="success">
+            <ActionButton endpoint={endpoint} body={{ action: "VERIFY_POD" }} variant="success" success="POD verified · driver payment started">
               Verify POD & pay driver
             </ActionButton>
           </div>
@@ -85,7 +85,7 @@ export default async function AdminTrip({ params }: { params: Promise<{ id: stri
       {trip.status === "DISPUTED" && (
         <Alert tone="error">
           <p className="mb-2 font-semibold">Dispute: {trip.disputeReason}</p>
-          <ReasonAction endpoint={endpoint} body={{ action: "RESOLVE_DISPUTE" }} field="note" label="Resolve dispute & pay driver" placeholder="Resolution notes, e.g. damage confirmed minor, agency agreed" submitLabel="Resolve" variant="default" tone="success" />
+          <ReasonAction success="Dispute resolved · driver payment started" endpoint={endpoint} body={{ action: "RESOLVE_DISPUTE" }} field="note" label="Resolve dispute & pay driver" placeholder="Resolution notes, e.g. damage confirmed minor, agency agreed" submitLabel="Resolve" variant="default" tone="success" />
         </Alert>
       )}
 
@@ -195,7 +195,7 @@ export default async function AdminTrip({ params }: { params: Promise<{ id: stri
               ))}
               {["AWAITING_PAYMENT", "POSTED", "ACCEPTED", "AT_PICKUP"].includes(trip.status) && !trip.pickupVerifiedAt && (
                 <div className="border-t border-navy-50 pt-3">
-                  <ReasonAction endpoint={endpoint} body={{ action: "CANCEL" }} field="reason" label="Cancel trip" placeholder="Reason" submitLabel="Cancel trip" variant="ghost" />
+                  <ReasonAction success="Trip cancelled" endpoint={endpoint} body={{ action: "CANCEL" }} field="reason" label="Cancel trip" placeholder="Reason" submitLabel="Cancel trip" variant="ghost" />
                 </div>
               )}
             </CardContent>

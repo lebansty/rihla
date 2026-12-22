@@ -17,6 +17,7 @@ export function useRegistration<T>(opts: { schema: ZodType<T>; endpoint: string 
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   function validate(values: unknown, files: Record<string, File | null>, fileLabels: Record<string, string>): T | null {
     const res = opts.schema.safeParse(values);
@@ -27,11 +28,12 @@ export function useRegistration<T>(opts: { schema: ZodType<T>; endpoint: string 
     return Object.keys(errs).length === 0 && res.success ? res.data : null;
   }
 
-  async function sendOtp(phone: string) {
+  async function sendOtp(phone: string, email?: string) {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/auth/otp", { json: { phone, purpose: "REGISTER" } });
+      const r = await api<{ sentTo: string | null }>("/api/auth/otp", { json: { phone, purpose: "REGISTER", email: email || undefined }, success: "Code sent" });
+      setSentTo(r.sentTo);
       setStep("otp");
     } catch (e) {
       setError((e as Error).message);
@@ -48,7 +50,7 @@ export function useRegistration<T>(opts: { schema: ZodType<T>; endpoint: string 
     for (const [k, f] of Object.entries(files)) if (f) fd.set(k, f, f.name);
     fd.set("otp", otp);
     try {
-      const res = await api<{ redirect: string }>(opts.endpoint, { form: fd });
+      const res = await api<{ redirect: string }>(opts.endpoint, { form: fd, success: "Account created · welcome to Rihla" });
       router.replace(res.redirect);
       router.refresh();
     } catch (e) {
@@ -57,20 +59,20 @@ export function useRegistration<T>(opts: { schema: ZodType<T>; endpoint: string 
     }
   }
 
-  return { errors, step, setStep, otp, setOtp, busy, error, setError, validate, sendOtp, submit };
+  return { errors, step, setStep, otp, setOtp, busy, error, setError, validate, sendOtp, submit, sentTo };
 }
 
-export function OtpStep({ phone, otp, setOtp, busy, error, onBack, onSubmit, demo }: { phone: string; otp: string; setOtp: (v: string) => void; busy: boolean; error: string | null; onBack: () => void; onSubmit: () => void; demo: boolean }) {
+export function OtpStep({ phone, otp, setOtp, busy, error, onBack, onSubmit, demo, sentTo }: { phone: string; otp: string; setOtp: (v: string) => void; busy: boolean; error: string | null; onBack: () => void; onSubmit: () => void; demo: boolean; sentTo?: string | null }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm">
-        Enter the 6-digit code sent to <span className="font-semibold">{phone}</span>.
+        Enter the 6-digit code sent to <span className="font-semibold">{sentTo ?? phone}</span>.
       </p>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="reg-otp">Verification code</Label>
         <OtpInput id="reg-otp" value={otp} onChange={setOtp} autoFocus />
       </div>
-      {demo && <p className="text-xs text-amber-800">Demo mode: the code is always 123456</p>}
+      {demo && !sentTo && <p className="text-xs text-amber-800">Demo mode: the code is always 123456</p>}
       {error && <Alert tone="error">{error}</Alert>}
       <div className="flex gap-2">
         <Button type="button" variant="outline" size="lg" onClick={onBack} disabled={busy}>

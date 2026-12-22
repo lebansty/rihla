@@ -12,13 +12,14 @@ export function AgencyForm({ demo }: { demo: boolean }) {
   const r = useRegistration({ schema: agencyRegistrationSchema, endpoint: "/api/register/agency" });
   const [v, setV] = useState({ companyName: "", vatNumber: "", companyRegNumber: "", contactName: "" });
   const [phone, setPhone] = useState({ dial: "+91", local: "" });
+  const [email, setEmail] = useState("");
   const [companyPhone, setCompanyPhone] = useState({ dial: "+91", local: "" });
   const [files, setFiles] = useState<{ vatCert: File | null; regCert: File | null }>({ vatCert: null, regCert: null });
 
-  const fields = () => ({ ...v, contactName: v.contactName || undefined, phone: phoneValue(phone), companyPhone: phoneValue(companyPhone) });
+  const fields = () => ({ ...v, contactName: v.contactName || undefined, phone: phoneValue(phone), companyPhone: phoneValue(companyPhone), email: email.trim() || undefined });
 
   if (r.step === "otp") {
-    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} demo={demo} onBack={() => r.setStep("form")} onSubmit={() => r.submit(fields(), files)} />;
+    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} demo={demo} sentTo={r.sentTo} onBack={() => r.setStep("form")} onSubmit={() => r.submit(fields(), files)} />;
   }
 
   return (
@@ -28,7 +29,7 @@ export function AgencyForm({ demo }: { demo: boolean }) {
       onSubmit={(e) => {
         e.preventDefault();
         const data = r.validate(fields(), files, FILE_LABELS);
-        if (data) void r.sendOtp(phoneValue(phone));
+        if (data) void r.sendOtp(phoneValue(phone), email.trim());
       }}
     >
       <Field label="Company name" htmlFor="companyName" required error={r.errors.companyName}>
@@ -42,6 +43,9 @@ export function AgencyForm({ demo }: { demo: boolean }) {
           <Input id="reg" value={v.companyRegNumber} onChange={(e) => setV({ ...v, companyRegNumber: e.target.value.toUpperCase() })} maxLength={30} autoCapitalize="characters" />
         </Field>
       </div>
+      <Field label="Email (optional)" htmlFor="email" hint="If you add it, your login codes are sent here" error={r.errors.email}>
+        <Input id="email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} />
+      </Field>
       <Field label="Contact person's name" htmlFor="contact" error={r.errors.contactName}>
         <Input id="contact" value={v.contactName} onChange={(e) => setV({ ...v, contactName: e.target.value })} maxLength={80} />
       </Field>

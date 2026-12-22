@@ -2,7 +2,7 @@ import { z } from "zod";
 import { forbidden, notFound, ok, parseJson, route } from "@/lib/http";
 import { config } from "@/lib/config";
 import { getUserById } from "@/modules/identity/service";
-import { setSessionCookie } from "@/lib/auth/actor";
+import { startSession } from "@/lib/auth/actor";
 import { ROLE_HOME } from "@/lib/auth/jwt";
 import { DEMO_ACCOUNTS } from "@/modules/admin/demoAccounts";
 
@@ -15,6 +15,6 @@ export const POST = route(async (req) => {
   if (!DEMO_ACCOUNTS.some((a) => a.userId === userId)) throw forbidden("Not a demo account");
   const user = await getUserById(userId);
   if (!user) throw notFound("Demo data not found. Run `npm run seed`.");
-  await setSessionCookie({ uid: user.id, role: user.role });
-  return ok({ redirect: ROLE_HOME[user.role] });
+  const app = await startSession(req, { uid: user.id, role: user.role });
+  return ok({ redirect: ROLE_HOME[user.role], ...app });
 });

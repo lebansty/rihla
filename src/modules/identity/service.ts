@@ -16,11 +16,11 @@ export async function findUserByPhone(phone: string): Promise<User | null> {
 }
 
 /** Send an OTP for login, registration, or a key-facts confirmation. */
-export async function requestOtp(phone: string, purpose: OtpPurpose): Promise<{ demo: boolean }> {
+export async function requestOtp(phone: string, purpose: OtpPurpose, email?: string): Promise<{ demo: boolean; sentTo: string | null }> {
   const existing = await findUserByPhone(phone);
   if (purpose === "LOGIN" && !existing) throw notFound("No account with this number. Please register first.");
   if (purpose === "REGISTER" && existing) throw conflict("This number is already registered. Please log in.", "PHONE_TAKEN");
-  return issueOtp(phone, purpose);
+  return issueOtp(phone, purpose, { email: purpose === "REGISTER" ? email : undefined });
 }
 
 export async function loginWithOtp(phone: string, code: string): Promise<{ userId: string; role: Role }> {
@@ -39,11 +39,12 @@ export async function registerAgency(form: FormData): Promise<{ userId: string }
     phone: form.get("phone"),
     companyPhone: form.get("companyPhone"),
     contactName: form.get("contactName") || undefined,
+    email: form.get("email") || undefined,
   });
   if (await findUserByPhone(input.phone)) throw conflict("This number is already registered. Please log in.", "PHONE_TAKEN");
   const vat = await validateUpload(form.get("vatCert"), "VAT certificate");
   const reg = await validateUpload(form.get("regCert"), "Company registration certificate");
-  await verifyOtp(input.phone, "REGISTER", String(form.get("otp") ?? ""));
+  await verifyOtp(input.phone, "REGISTER", String(form.get("otp") ?? ""), { email: input.email });
 
   const { country, tz } = countryForPhone(input.phone);
   const vatKey = await storeUpload(vat, "ORGANIZATION", "VAT_CERT");
@@ -65,6 +66,7 @@ export async function registerAgency(form: FormData): Promise<{ userId: string }
         phone: input.phone,
         name: input.contactName ?? input.companyName,
         role: "AGENCY",
+        email: input.email ?? null,
         timezone: tz,
         countryCode: country,
       },
@@ -86,11 +88,12 @@ export async function registerDriver(form: FormData): Promise<{ userId: string }
     vehicleNumber: form.get("vehicleNumber"),
     licenceNumber: form.get("licenceNumber"),
     phone: form.get("phone"),
+    email: form.get("email") || undefined,
   });
   if (await findUserByPhone(input.phone)) throw conflict("This number is already registered. Please log in.", "PHONE_TAKEN");
   const rc = await validateUpload(form.get("rcDoc"), "RC document");
   const lic = await validateUpload(form.get("licenceDoc"), "Driving licence document");
-  await verifyOtp(input.phone, "REGISTER", String(form.get("otp") ?? ""));
+  await verifyOtp(input.phone, "REGISTER", String(form.get("otp") ?? ""), { email: input.email });
 
   const { country, tz } = countryForPhone(input.phone);
   const rcKey = await storeUpload(rc, "DRIVER", "RC");
@@ -98,7 +101,7 @@ export async function registerDriver(form: FormData): Promise<{ userId: string }
 
   return db.$transaction(async (tx) => {
     const user = await tx.user.create({
-      data: { phone: input.phone, name: input.name, role: "DRIVER", timezone: tz, countryCode: country },
+      data: { phone: input.phone, name: input.name, role: "DRIVER", email: input.email ?? null, timezone: tz, countryCode: country },
     });
     const driver = await tx.driver.create({
       data: {

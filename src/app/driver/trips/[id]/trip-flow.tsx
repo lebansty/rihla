@@ -9,6 +9,7 @@ import { PayoutStatusChip, SimulatedBadge } from "@/components/status";
 import { LiveTracking } from "@/components/tracking";
 import { RouteMap } from "@/components/map";
 import { api } from "@/lib/client/api";
+import { toast } from "@/components/toast";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/format";
 import { type LatLng } from "@/lib/geo/geo";
@@ -50,12 +51,13 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
   const [navRoute, setNavRoute] = useState<LatLng[] | null>(null);
   const [navFrom, setNavFrom] = useState<LatLng | null>(null);
 
-  async function run(label: string, fn: () => Promise<unknown>) {
+  async function run(label: string, fn: () => Promise<unknown>, success?: string) {
     setBusy(label);
     setError(null);
     try {
       await fn();
       setOtp("");
+      if (success) toast.success(success);
       router.refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -73,7 +75,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
     await run("upload", async () => {
       await api(`/api/trips/${trip.id}/photos`, { form: fd });
       setPhoto(null);
-    });
+    }, "Photo uploaded");
   }
 
   function navigateInApp(dest: LatLng) {
@@ -142,7 +144,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
             <RouteMap route={trip.route} pickup={trip.pickup} drop={trip.drop} height={220} />
           </div>
           <NavButtons dest={trip.pickup} label={t("driver.navigatePickup")} />
-          <Button size="xl" variant="brand" loading={busy === "arrive"} onClick={() => run("arrive", () => action({ action: "ARRIVE_PICKUP" }))} data-testid="arrived-pickup">
+          <Button size="xl" variant="brand" loading={busy === "arrive"} onClick={() => run("arrive", () => action({ action: "ARRIVE_PICKUP" }), "Arrived at pickup")} data-testid="arrived-pickup">
             <CheckCircle2 /> {t("driver.arrivedPickup")}
           </Button>
         </Card>
@@ -156,7 +158,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
             <div className="space-y-2">
               <Label htmlFor="pickup-otp">{t("driver.enterPickupOtp")}</Label>
               <OtpInput id="pickup-otp" value={otp} onChange={(v) => setOtp(v.slice(0, 4))} />
-              <Button size="xl" loading={busy === "otp"} disabled={otp.length !== 4} onClick={() => run("otp", () => action({ action: "VERIFY_PICKUP", otp }))} data-testid="verify-pickup">
+              <Button size="xl" loading={busy === "otp"} disabled={otp.length !== 4} onClick={() => run("otp", () => action({ action: "VERIFY_PICKUP", otp }), "Pickup verified · add a photo next")} data-testid="verify-pickup">
                 <ShieldCheck /> Verify pickup code
               </Button>
             </div>
@@ -168,7 +170,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
           <PhotoStep label={t("driver.takePhotos")} count={trip.pickupPhotos.length} photo={photo} setPhoto={setPhoto} busy={busy === "upload"} onUpload={() => uploadPhoto("PICKUP_PHOTO")} testId="pickup-photo" />
           {trip.pickupVerified && (
             <div className="space-y-2">
-              <Button size="xl" variant="brand" disabled={trip.pickupPhotos.length === 0} loading={busy === "start"} onClick={() => run("start", () => action({ action: "START" }))} data-testid="start-trip">
+              <Button size="xl" variant="brand" disabled={trip.pickupPhotos.length === 0} loading={busy === "start"} onClick={() => run("start", () => action({ action: "START" }), "Trip started · drive safe")} data-testid="start-trip">
                 <PlayCircle /> {t("driver.startTrip")}
               </Button>
               {trip.pickupPhotos.length === 0 && <p className="text-center text-xs text-slate-500">Upload at least one photo to start.</p>}
@@ -207,7 +209,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
               <Zap /> {t("driver.simulate")}
             </Button>
           )}
-          <Button size="xl" variant="brand" loading={busy === "drop"} onClick={() => run("drop", () => action({ action: "ARRIVE_DROP" }))} data-testid="arrived-drop">
+          <Button size="xl" variant="brand" loading={busy === "drop"} onClick={() => run("drop", () => action({ action: "ARRIVE_DROP" }), "Arrived at drop")} data-testid="arrived-drop">
             <CheckCircle2 /> {t("driver.arrivedDrop")}
           </Button>
         </Card>
@@ -228,7 +230,7 @@ export function TripFlow({ trip, demo, timezone }: { trip: TripData; demo: boole
           <div className="space-y-2">
             <Label htmlFor="delivery-otp">{t("driver.enterDeliveryOtp")}</Label>
             <OtpInput id="delivery-otp" value={otp} onChange={(v) => setOtp(v.slice(0, 4))} />
-            <Button size="xl" variant="brand" loading={busy === "deliver"} disabled={otp.length !== 4 || trip.podPhotos.length === 0} onClick={() => run("deliver", () => action({ action: "VERIFY_DELIVERY", otp }))} data-testid="complete-delivery">
+            <Button size="xl" variant="brand" loading={busy === "deliver"} disabled={otp.length !== 4 || trip.podPhotos.length === 0} onClick={() => run("deliver", () => action({ action: "VERIFY_DELIVERY", otp }), "Delivered · Rihla pays you after confirmation")} data-testid="complete-delivery">
               <ShieldCheck /> {t("driver.complete")}
             </Button>
             {trip.podPhotos.length === 0 && <p className="text-center text-xs text-slate-500">Upload the signed delivery note first.</p>}

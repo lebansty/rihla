@@ -39,10 +39,10 @@ export default async function VerificationPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-start gap-2">
-                <ActionButton endpoint="/api/admin/verify" body={{ subject: "AGENCY", id: o.id, decision: "APPROVE" }} variant="success">
+                <ActionButton endpoint="/api/admin/verify" body={{ subject: "AGENCY", id: o.id, decision: "APPROVE" }} variant="success" success="Agency approved">
                   Approve
                 </ActionButton>
-                <ReasonAction endpoint="/api/admin/verify" body={{ subject: "AGENCY", id: o.id, decision: "REJECT" }} field="reason" label="Reject" placeholder="Reason, e.g. VAT certificate is unreadable" submitLabel="Reject" />
+                <ReasonAction success="Agency rejected" endpoint="/api/admin/verify" body={{ subject: "AGENCY", id: o.id, decision: "REJECT" }} field="reason" label="Reject" placeholder="Reason, e.g. VAT certificate is unreadable" submitLabel="Reject" />
               </div>
             </div>
             <DocViewer docs={o.documents.map((d) => ({ id: d.id, mimeType: d.mimeType, label: DOC_LABELS[d.kind] ?? d.kind }))} />
@@ -66,10 +66,10 @@ export default async function VerificationPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-start gap-2">
-                <ActionButton endpoint="/api/admin/verify" body={{ subject: "DRIVER", id: d.id, decision: "APPROVE" }} variant="success" data-testid="approve-driver">
+                <ActionButton endpoint="/api/admin/verify" body={{ subject: "DRIVER", id: d.id, decision: "APPROVE" }} variant="success" success="Driver approved" data-testid="approve-driver">
                   Approve
                 </ActionButton>
-                <ReasonAction endpoint="/api/admin/verify" body={{ subject: "DRIVER", id: d.id, decision: "REJECT" }} field="reason" label="Reject" placeholder="Reason, e.g. RC photo is blurred" submitLabel="Reject" />
+                <ReasonAction success="Driver rejected" endpoint="/api/admin/verify" body={{ subject: "DRIVER", id: d.id, decision: "REJECT" }} field="reason" label="Reject" placeholder="Reason, e.g. RC photo is blurred" submitLabel="Reject" />
               </div>
             </div>
             <DocViewer docs={d.documents.map((doc) => ({ id: doc.id, mimeType: doc.mimeType, label: DOC_LABELS[doc.kind] ?? doc.kind }))} />
@@ -96,10 +96,10 @@ export default async function VerificationPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-start gap-2">
-                <ActionButton endpoint={`/api/admin/vehicle-change/${c.id}`} body={{ decision: "APPROVE" }} variant="success" data-testid="approve-vehicle-change">
+                <ActionButton endpoint={`/api/admin/vehicle-change/${c.id}`} body={{ decision: "APPROVE" }} variant="success" success="Vehicle change approved" data-testid="approve-vehicle-change">
                   Approve
                 </ActionButton>
-                <ReasonAction endpoint={`/api/admin/vehicle-change/${c.id}`} body={{ decision: "REJECT" }} field="reason" label="Reject" placeholder="Reason, e.g. number on the RC does not match" submitLabel="Reject" />
+                <ReasonAction success="Vehicle change rejected" endpoint={`/api/admin/vehicle-change/${c.id}`} body={{ decision: "REJECT" }} field="reason" label="Reject" placeholder="Reason, e.g. number on the RC does not match" submitLabel="Reject" />
               </div>
             </div>
             {c.document && <DocViewer docs={[{ id: c.document.id, mimeType: c.document.mimeType, label: "New RC document" }]} />}

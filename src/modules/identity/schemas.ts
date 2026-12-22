@@ -4,6 +4,16 @@ import { normalizeVehicleNumber, VEHICLE_NUMBER_RE, VEHICLE_TYPE_VALUES } from "
 
 const upperNoSpaces = (v: string) => v.replace(/\s+/g, "").toUpperCase();
 
+/** Optional email: where OTP codes are sent when email sending is set up. Empty = none. */
+export const optionalEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(160)
+  .optional()
+  .transform((v) => (v ? v : undefined))
+  .pipe(z.email("Enter a valid email address").optional());
+
 export const agencyRegistrationSchema = z.object({
   companyName: z.string().trim().min(2, "At least 2 characters").max(120, "At most 120 characters"),
   vatNumber: z
@@ -17,6 +27,7 @@ export const agencyRegistrationSchema = z.object({
   phone: mobileSchema,
   companyPhone: anyPhoneSchema,
   contactName: z.string().trim().min(2).max(80).optional(),
+  email: optionalEmailSchema,
 });
 
 export const driverRegistrationSchema = z.object({
@@ -37,6 +48,7 @@ export const driverRegistrationSchema = z.object({
     .transform(upperNoSpaces)
     .pipe(z.string().regex(/^[A-Z0-9/-]{6,20}$/, "Letters, numbers, '-' or '/', 6–20 characters")),
   phone: mobileSchema,
+  email: optionalEmailSchema,
 });
 
 export const otpCodeSchema = z.string().regex(/^\d{6}$/, "Enter the 6-digit code");

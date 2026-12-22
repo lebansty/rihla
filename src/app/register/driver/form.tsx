@@ -13,11 +13,12 @@ export function DriverForm({ demo }: { demo: boolean }) {
   const r = useRegistration({ schema: driverRegistrationSchema, endpoint: "/api/register/driver" });
   const [v, setV] = useState({ name: "", companyName: "", vehicleType: "", vehicleNumber: "", licenceNumber: "" });
   const [phone, setPhone] = useState({ dial: "+91", local: "" });
+  const [email, setEmail] = useState("");
   const [files, setFiles] = useState<{ rcDoc: File | null; licenceDoc: File | null }>({ rcDoc: null, licenceDoc: null });
-  const fields = () => ({ ...v, companyName: v.companyName.trim() || undefined, phone: phoneValue(phone) });
+  const fields = () => ({ ...v, companyName: v.companyName.trim() || undefined, phone: phoneValue(phone), email: email.trim() || undefined });
 
   if (r.step === "otp") {
-    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} demo={demo} onBack={() => r.setStep("form")} onSubmit={() => r.submit(fields(), files)} />;
+    return <OtpStep phone={phoneValue(phone)} otp={r.otp} setOtp={r.setOtp} busy={r.busy} error={r.error} demo={demo} sentTo={r.sentTo} onBack={() => r.setStep("form")} onSubmit={() => r.submit(fields(), files)} />;
   }
 
   return (
@@ -26,7 +27,7 @@ export function DriverForm({ demo }: { demo: boolean }) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (r.validate(fields(), files, FILE_LABELS)) void r.sendOtp(phoneValue(phone));
+        if (r.validate(fields(), files, FILE_LABELS)) void r.sendOtp(phoneValue(phone), email.trim());
       }}
     >
       <Field label="Name" htmlFor="name" required error={r.errors.name}>
@@ -43,6 +44,9 @@ export function DriverForm({ demo }: { demo: boolean }) {
       </Field>
       <Field label="Licence number" htmlFor="lic" required error={r.errors.licenceNumber}>
         <Input id="lic" value={v.licenceNumber} onChange={(e) => setV({ ...v, licenceNumber: e.target.value.toUpperCase() })} maxLength={24} autoCapitalize="characters" />
+      </Field>
+      <Field label="Email (optional)" htmlFor="email" hint="If you add it, your login codes are sent here" error={r.errors.email}>
+        <Input id="email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} />
       </Field>
       <Field label="Phone (used for login)" htmlFor="phone" required error={r.errors.phone}>
         <PhoneInput id="phone" value={phone} onChange={setPhone} />

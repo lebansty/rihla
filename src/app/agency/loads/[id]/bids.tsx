@@ -6,6 +6,7 @@ import { Alert, Input, Label } from "@/components/ui/primitives";
 import { OtpInput } from "@/components/forms";
 import { BidStatusChip } from "@/components/status";
 import { api } from "@/lib/client/api";
+import { toast } from "@/components/toast";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +52,7 @@ export function BidList({ loadId, bids, postedMinor, method, open, demo }: { loa
         return;
       }
       if (res.status === "AWARDED") {
+        toast.success("Bid awarded · the driver has been told");
         setStep(null);
         setActive(null);
         router.refresh();
@@ -122,7 +124,7 @@ export function BidList({ loadId, bids, postedMinor, method, open, demo }: { loa
                     className="w-full"
                     onClick={async () => {
                       try {
-                        const r = await api<{ sentTo: string }>("/api/loads/key-facts/otp", { method: "POST" });
+                        const r = await api<{ sentTo: string }>("/api/loads/key-facts/otp", { method: "POST", success: "Code sent" });
                         setOtpSent(r.sentTo);
                       } catch (e) {
                         setError((e as Error).message);

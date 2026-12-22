@@ -8,6 +8,7 @@ import { OtpInput } from "@/components/forms";
 import { SimulatedBadge } from "@/components/status";
 import { PickerMap } from "@/components/map";
 import { api } from "@/lib/client/api";
+import { toast } from "@/components/toast";
 import { formatMoney, toMinor, type Currency } from "@/lib/money";
 import { formatDuration, formatKm, type LatLng } from "@/lib/geo/geo";
 import { VehicleTypeSelect } from "@/components/vehicle-type-select";
@@ -216,6 +217,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
         return;
       }
       const res = await api<{ redirect: string; loadId: string; tabbyRejection: string | null }>("/api/loads", { json: payload(method === "PAY_LATER" ? { keyFactsOtp: otp } : {}) });
+      if (!/^https?:\/\//.test(res.redirect)) toast.success(res.tabbyRejection ? "Load saved · Tabby did not approve" : "Load posted · drivers can see it now");
       if (/^https?:\/\//.test(res.redirect)) {
         // Tabby's hosted checkout (or the local mock page): full page navigation.
         window.location.assign(res.redirect);
@@ -232,7 +234,7 @@ export function PostLoadForm({ currency, countryCode, demo, credit, tabby }: { c
   async function sendOtp() {
     setError(null);
     try {
-      const r = await api<{ sentTo: string }>("/api/loads/key-facts/otp", { method: "POST" });
+      const r = await api<{ sentTo: string }>("/api/loads/key-facts/otp", { method: "POST", success: "Code sent" });
       setOtpSent(r.sentTo);
     } catch (e) {
       setError((e as Error).message);

@@ -31,7 +31,7 @@ export function CreditLineForm({ orgId, currency, limit, tenors, disabled }: { o
           setBusy(true);
           setMsg(null);
           try {
-            await api("/api/admin/credit-line", { json: { orgId, limit: Number(value), allowedTenors: sel } });
+            await api("/api/admin/credit-line", { json: { orgId, limit: Number(value), allowedTenors: sel }, success: "Credit limit saved" });
             setMsg("Saved");
             router.refresh();
           } catch (e) {

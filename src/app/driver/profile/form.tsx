@@ -55,7 +55,7 @@ export function VehicleChangeForm({ disabled }: { disabled: boolean }) {
               fd.set("vehicleType", type);
               fd.set("vehicleNumber", num);
               fd.set("rcDoc", rc!, rc!.name);
-              await api("/api/driver/vehicle-change", { form: fd });
+              await api("/api/driver/vehicle-change", { form: fd, success: "Vehicle change request sent" });
               setOpen(false);
               setMsg({ tone: "success", text: "Request sent. You'll be notified when Rihla reviews it." });
               router.refresh();
